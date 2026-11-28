@@ -257,13 +257,45 @@ function bindCall(){
     $('decl').onclick=function(){pending=null;$('incoming').classList.add('hide');c.close()};
   });
 }
+var HB_LIMIT=300000,lastSeen=0,lastTick=0,hbT=null,endMsg=null;
+function startHB(){
+  lastSeen=Date.now();lastTick=lastSeen;clearInterval(hbT);
+  hbT=setInterval(function(){
+    var now=Date.now();
+    if(now-lastTick>6000){lastSeen=now}
+    lastTick=now;
+    var l=link();
+    if(l){try{l.send({t:'p'})}catch(e){}}
+    if(now-lastSeen>HB_LIMIT){finish('Other person away for 5 minutes. Chat ended.');return}
+    if(!call)$('status').textContent=(now-lastSeen>12000)?'Friend away... ⏳':(isHost?'Friend joined ✅':'Connected ✅');
+  },3000);
+}
+var AWAY_LIMIT=300000,hideT=null,hiddenAt=0;
+document.addEventListener('visibilitychange',function(){
+  if(over||!key)return;
+  if(document.hidden){
+    hiddenAt=Date.now();clearTimeout(hideT);
+    hideT=setTimeout(function(){finish('You were away for 5 minutes. Chat ended.')},AWAY_LIMIT);
+  }else{
+    clearTimeout(hideT);
+    if(hiddenAt&&Date.now()-hiddenAt>AWAY_LIMIT){finish('You were away for 5 minutes. Chat ended.');return}
+    hiddenAt=0;lastSeen=Date.now();
+  }
+});
+function bye(){
+  if(over)return;
+  var l=link();
+  if(l&&endMsg){try{l.send({t:'m',m:endMsg})}catch(e){}}
+  try{peer.destroy()}catch(e){}
+}
+window.addEventListener('beforeunload',bye);
 function link(){return isHost?guest:conn}
 function addMsg(t,me){
   var d=document.createElement('div');d.className='b '+(me?'me':'them');d.textContent=t;
   $('msgs').appendChild(d);$('msgs').scrollTop=$('msgs').scrollHeight;
 }
 function finish(m){
-  if(over)return;over=true;stopCall();
+  if(over)return;over=true;stopCall();clearInterval(hbT);endMsg=null;
   try{peer.destroy()}catch(e){}
   $('msgs').innerHTML='';$('msg').value='';$('linkbox').textContent='';
   $('endmsg').textContent=m;key=null;guest=null;conn=null;
@@ -281,6 +313,7 @@ function send(o){
   encrypt(JSON.stringify(o)).then(function(m){l.send({t:'m',m:m})});
 }
 function startChat(){
+  encrypt(JSON.stringify({t:'end'})).then(function(m){endMsg=m});
   show('chat');
   $('status').textContent=isHost?'Waiting for friend...':'Connected ✅';
 }
@@ -299,29 +332,31 @@ $('create').onclick=function(){
       $('linkbox').textContent=url;
       startChat();
     });
-    peer.on('error',function(){if(!over)finish('Connection error. Chat ended.')});
+    peer.on('error',function(e){if(over)return;if(e&&e.type==='unavailable-id'){finish('Connection error. Try again.')}else{try{peer.reconnect()}catch(x){}}});
+    peer.on('disconnected',function(){if(!over){try{peer.reconnect()}catch(x){}}});
     peer.on('connection',function(c){
       c.on('open',function(){
-        if(guest){c.send({t:'full'});setTimeout(function(){c.close()},400)}
+        if(guest&&guest.open){c.send({t:'full'});setTimeout(function(){c.close()},400)}
       });
       c.on('data',function(d){
         if(c===guest){
+          if(d.t==='p'){lastSeen=Date.now();return}
           decrypt(d.m).then(function(t){onMsg(JSON.parse(t))}).catch(function(){});
           return;
         }
-        if(guest||d.t!=='join'||tries>=5)return;
+        if((guest&&guest.open)||d.t!=='join'||tries>=5)return;
         decrypt(d.m).then(function(t){
           if(t!=='hello')throw 0;
           guest=c;return encrypt('ok');
         }).then(function(m){
-          c.send({t:'ok',m:m});
+          c.send({t:'ok',m:m});lastSeen=Date.now();if(!hbT)startHB();
           $('status').textContent='Friend joined ✅';$('vid').classList.remove('hide');$('voc').classList.remove('hide');
           $('linkwrap').classList.add('hide');
         }).catch(function(){
           tries++;c.send({t:'bad'});setTimeout(function(){c.close()},400);
         });
       });
-      c.on('close',function(){if(c===guest)finish('Other person left. Chat ended.')});
+      c.on('close',function(){});
     });
   });
 };
@@ -339,20 +374,31 @@ function doJoin(){
       if(over)return;
       $('err2').textContent=(e&&e.type==='peer-unavailable')?'Link expired / chat ended':'Connection error, try again';
     });
-    peer.on('open',function(){
-      conn=peer.connect(roomId,{reliable:true});
-      conn.on('open',function(){encrypt('hello').then(function(m){conn.send({t:'join',m:m})})});
-      conn.on('data',function(d){
-        if(d.t==='bad'){$('err2').textContent='Wrong passcode';return}
-        if(d.t==='full'){$('err2').textContent='Chat full - rendu per mattum than';return}
-        if(d.t==='ok'){
-          decrypt(d.m).then(function(t){if(t==='ok'){joined=true;isHost=false;$('vid').classList.remove('hide');$('voc').classList.remove('hide');$('linkwrap').classList.add('hide');startChat()}});
-          return;
-        }
-        if(d.t==='m'){decrypt(d.m).then(function(t){onMsg(JSON.parse(t))}).catch(function(){})}
+    peer.on('disconnected',function(){if(!over){try{peer.reconnect()}catch(x){}}});
+    peer.on('open',function(){gconnect()});
+  });
+}
+function gconnect(){
+  var cn=peer.connect(roomId,{reliable:true});conn=cn;
+  cn.on('open',function(){encrypt('hello').then(function(m){cn.send({t:'join',m:m})})});
+  cn.on('data',function(d){
+    if(d.t==='p'){lastSeen=Date.now();return}
+    if(d.t==='bad'){if(!joined)$('err2').textContent='Wrong passcode';return}
+    if(d.t==='full'){if(!joined)$('err2').textContent='Chat full - rendu per mattum than';return}
+    if(d.t==='ok'){
+      decrypt(d.m).then(function(t){
+        if(t!=='ok')return;
+        if(joined){lastSeen=Date.now();return}
+        joined=true;isHost=false;startHB();
+        $('vid').classList.remove('hide');$('voc').classList.remove('hide');$('linkwrap').classList.add('hide');startChat();
       });
-      conn.on('close',function(){if(joined)finish('Chat ended.');});
-    });
+      return;
+    }
+    if(d.t==='m'){decrypt(d.m).then(function(t){onMsg(JSON.parse(t))}).catch(function(){})}
+  });
+  cn.on('close',function(){
+    if(!joined||over||conn!==cn)return;
+    setTimeout(function(){if(!over&&conn===cn&&!(cn.open)){if(peer.disconnected){try{peer.reconnect()}catch(x){}}gconnect()}},3000);
   });
 }
 $('joinbtn').onclick=doJoin;
@@ -393,36 +439,4 @@ $('copy').onclick=function(){
   if(navigator.clipboard){navigator.clipboard.writeText(u)}
   $('copy').textContent='Copied ✅';
 };
-$('end').onclick=function(){
-  var l=link();
-  if(l&&key){encrypt(JSON.stringify({t:'end'})).then(function(m){l.send({t:'m',m:m});setTimeout(function(){finish('You ended the chat.')},300)})}
-  else finish('You ended the chat.');
-};
-
-/* ---- open via link? ---- */
-var h=location.hash.replace('#','');
-if(h.length>5){roomId=h;show('join')}
-
-/* ---- screenshot / copy deterrents (best effort) ---- */
-var sc=$('sc');
-document.addEventListener('contextmenu',function(e){e.preventDefault()});
-document.addEventListener('copy',function(e){e.preventDefault()});
-document.addEventListener('keydown',function(e){
-  var k=(e.key||'').toLowerCase();
-  if(k==='printscreen'||k==='meta'||(e.ctrlKey&&['p','s','u'].indexOf(k)>-1)||(e.metaKey&&e.shiftKey)){
-    try{navigator.clipboard.writeText('')}catch(x){}
-    sc.classList.add('blur');e.preventDefault();
-    setTimeout(function(){if(document.hasFocus())sc.classList.remove('blur')},1500);
-  }
-});
-window.addEventListener('blur',function(){sc.classList.add('blur')});
-window.addEventListener('focus',function(){sc.classList.remove('blur')});
-document.addEventListener('visibilitychange',function(){
-  if(document.hidden)sc.classList.add('blur');else sc.classList.remove('blur');
-});
-})();
-//]]>
-</script>
-
-</body>
-</html>
+$('e
