@@ -1,3 +1,11 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>Secret Chat</title>
+</head>
+<body style="margin:0;background:#0f172a">
 <style>
 #sc,#sc *{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;font-family:Arial,sans-serif}
 #sc input{-webkit-user-select:text;user-select:text}
@@ -130,19 +138,26 @@ function rid(){
   a.forEach(function(n){s+='abcdefghijklmnopqrstuvwxyz0123456789'.charAt(n%36)});
   return s;
 }
-var call=null,ls=null,ct=null,secs=0,facing='user',pending=null,ringTO=null;
-var ICE={config:{iceServers:[
-  {urls:'stun:stun.l.google.com:19302'},
-  {urls:'stun:global.stun.twilio.com:3478'},
-  {urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}
-]}};
+var call=null,ls=null,ct=null,secs=0,facing='user',pending=null,ringTO=null,vok=false,myRf=null,peerFp=null,vTO=null,cv=false;
+/* ===== SETTINGS: fill these with YOUR OWN servers (leave empty = free public servers) ===== */
+var CFG={
+  peerHost:'',          /* e.g. 'my-chat-peer.onrender.com' */
+  peerPort:443,
+  peerPath:'/',
+  turn:[]               /* e.g. [{urls:['turn:YOUR.metered.live:80','turn:YOUR.metered.live:443?transport=tcp'],username:'USER',credential:'PASS'}] */
+};
+var ICES=[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'}];
+if(CFG.turn.length){ICES=ICES.concat(CFG.turn)}
+else{ICES.push({urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'})}
+var ICE={config:{iceServers:ICES}};
+if(CFG.peerHost){ICE.host=CFG.peerHost;ICE.port=CFG.peerPort;ICE.path=CFG.peerPath;ICE.secure=true}
 function fmt(n){var m=Math.floor(n/60),s=n%60;return (m<10?'0':'')+m+':'+(s<10?'0':'')+s}
 function stopCall(){
   try{if(call)call.close()}catch(e){}
   try{if(pending)pending.close()}catch(e){}
   if(ls){ls.getTracks().forEach(function(t){t.stop()})}
   clearInterval(ct);clearTimeout(ringTO);
-  ct=null;ls=null;call=null;pending=null;secs=0;
+  ct=null;ls=null;call=null;pending=null;secs=0;vok=false;myRf=null;peerFp=null;clearTimeout(vTO);
   $('rv').srcObject=null;$('lv').srcObject=null;
   $('callui').classList.add('hide');$('incoming').classList.add('hide');
 }
@@ -150,14 +165,14 @@ function media(v){
   return navigator.mediaDevices.getUserMedia({
     audio:{echoCancellation:true,noiseSuppression:true},
     video:v?{facingMode:facing,width:{ideal:640},height:{ideal:480}}:false
-  });
+  }).then(function(s){s.getTracks().forEach(function(t){t.enabled=false});return s});
 }
 function showCall(c,v){
   call=c;
   $('lv').srcObject=ls;
   $('lv').style.display=v?'block':'none';
   $('lv').style.transform='scaleX(-1)';
-  $('rv').style.visibility=v?'visible':'hidden';
+  cv=v;$('rv').style.visibility='hidden';$('rv').muted=true;$('cname').textContent='Friend';
   $('av').classList.toggle('hide',!!v);
   $('cam').style.display=v?'':'none';
   $('flip').style.display=v?'':'none';
@@ -169,16 +184,45 @@ function showCall(c,v){
     var rv=$('rv');rv.srcObject=st;
     var pl=rv.play();if(pl&&pl.catch)pl.catch(function(){});
     clearTimeout(ringTO);
-    if(!ct){
-      secs=0;$('cstat').textContent='00:00';
-      ct=setInterval(function(){secs++;$('cstat').textContent=fmt(secs)},1000);
-    }
+    if(myRf)return;
+    $('cstat').textContent='Verifying security...';
+    try{
+      var pc=c.peerConnection;
+      myRf=fpOf(pc.remoteDescription.sdp);
+      send({t:'fp',f:fpOf(pc.localDescription.sdp)});
+    }catch(e){stopCall();alert('Security check fail aachu. Call cut pannitten.');return}
+    vTO=setTimeout(function(){
+      if(!vok){stopCall();alert('Security check mudiyala. Call cut pannitten.')}
+    },15000);
+    checkFp();
   });
   c.on('close',stopCall);
   c.on('error',stopCall);
   ringTO=setTimeout(function(){
     if(!ct){stopCall();alert('Call connect aagala. Friend answer pannala illa network issue.')}
   },40000);
+}
+function fpOf(sdp){
+  var m=sdp.match(/a=fingerprint:\S+ \S+/g)||[],u=[];
+  m.forEach(function(x){if(u.indexOf(x)<0)u.push(x)});
+  return u.sort().join('|');
+}
+function checkFp(){
+  if(vok||!call||!myRf||!peerFp)return;
+  if(peerFp===myRf){
+    vok=true;clearTimeout(vTO);
+    if(ls)ls.getTracks().forEach(function(t){t.enabled=true});
+    $('rv').muted=false;
+    $('rv').style.visibility=cv?'visible':'hidden';
+    $('cname').textContent='Friend 🔒 Verified';
+    if(!ct){
+      secs=0;$('cstat').textContent='00:00';
+      ct=setInterval(function(){secs++;$('cstat').textContent=fmt(secs)},1000);
+    }
+  }else{
+    send({t:'fpbad'});stopCall();
+    alert('⚠️ SECURITY WARNING: Call naduvula yaaro intercept panna try pannirukkaanga. Call cut pannitten.');
+  }
 }
 function startCall(v){
   if(call||pending||!link())return;
@@ -220,6 +264,8 @@ function finish(m){
 function onMsg(o){
   if(o.t==='msg')addMsg(o.x,false);
   else if(o.t==='end')finish('Other person ended the chat.');
+  else if(o.t==='fp'){peerFp=o.f;checkFp()}
+  else if(o.t==='fpbad'){stopCall();alert('⚠️ SECURITY WARNING: Friend side-la security check fail aachu. Call cut aachu.')}
 }
 function send(o){
   var l=link();if(!l||!key)return;
@@ -368,3 +414,6 @@ document.addEventListener('visibilitychange',function(){
 })();
 //]]>
 </script>
+
+</body>
+</html>
