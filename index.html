@@ -1,0 +1,267 @@
+<style>
+#sc,#sc *{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;font-family:Arial,sans-serif}
+#sc input{-webkit-user-select:text;user-select:text}
+#sc{max-width:480px;margin:0 auto;background:#0f172a;color:#e2e8f0;min-height:80vh;border-radius:12px;padding:12px}
+#sc .card{padding:20px;text-align:center}
+#sc h2{margin:0 0 14px}
+#sc input{width:100%;padding:12px;margin:6px 0;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff;font-size:16px}
+#sc button{padding:11px 16px;border:0;border-radius:8px;background:#22c55e;color:#fff;font-size:15px;cursor:pointer;margin-top:6px}
+#sc button.red{background:#ef4444}
+#sc .err{color:#f87171;min-height:20px;margin-top:8px;font-size:14px}
+#sc .hide{display:none}
+#sc .top{display:flex;gap:6px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+#sc .top button{margin:0;padding:8px 12px}
+#sc #linkbox{background:#1e293b;border-radius:8px;padding:8px;margin:8px 0;font-size:12px;word-break:break-all;-webkit-user-select:text;user-select:text}
+#sc #msgs{height:55vh;overflow-y:auto;padding:6px;display:flex;flex-direction:column;gap:6px}
+#sc .b{max-width:80%;padding:8px 12px;border-radius:12px;font-size:15px;word-wrap:break-word}
+#sc .me{align-self:flex-end;background:#2563eb}
+#sc .them{align-self:flex-start;background:#334155}
+#sc .bar{display:flex;gap:6px}
+#sc .bar input{margin:0}
+#sc .bar button{margin:0}
+#sc #vbox{position:relative;margin:8px 0;background:#000;border-radius:10px;overflow:hidden;text-align:center}
+#sc #rv{width:100%;max-height:45vh;background:#000}
+#sc #lv{position:absolute;right:8px;top:8px;width:28%;border-radius:8px;border:1px solid #475569;background:#111}
+#sc #vbox button{margin:6px 3px;padding:8px 12px}
+#sc.blur #chat{filter:blur(25px);pointer-events:none}
+@media print{body{display:none!important}}
+</style>
+
+<div id="sc">
+  <div id="home" class="card">
+    <h2>🔒 Secret Chat</h2>
+    <input id="p1" type="password" placeholder="Enter passcode" autocomplete="off">
+    <input id="p2" type="password" placeholder="Confirm passcode" autocomplete="off">
+    <button id="create">Create Chat</button>
+    <div id="err1" class="err"></div>
+  </div>
+
+  <div id="join" class="card hide">
+    <h2>🔑 Join Chat</h2>
+    <input id="jp" type="password" placeholder="Enter passcode" autocomplete="off">
+    <button id="joinbtn">Join</button>
+    <div id="err2" class="err"></div>
+  </div>
+
+  <div id="chat" class="hide">
+    <div class="top">
+      <b id="status">Waiting for friend...</b>
+      <span><button id="vid" class="hide">📹</button> <button id="voc" class="hide">📞</button> <button id="end" class="red">End Chat</button></span>
+    </div>
+    <div id="linkwrap">
+      <div id="linkbox"></div>
+      <button id="copy">Copy link</button>
+    </div>
+    <div id="vbox" class="hide"><video id="rv" autoplay playsinline></video><video id="lv" autoplay playsinline muted></video><div><button id="mute">🎤 Mute</button><button id="cam">📷 Cam</button><button id="hang" class="red">Hang up</button></div></div>
+    <div id="msgs"></div>
+    <div class="bar">
+      <input id="msg" placeholder="Type message..." autocomplete="off">
+      <button id="send">Send</button>
+    </div>
+  </div>
+
+  <div id="ended" class="card hide">
+    <h2>Chat ended</h2>
+    <p id="endmsg"></p>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+//<![CDATA[
+(function(){
+var enc=new TextEncoder(),dec=new TextDecoder();
+var key=null,peer=null,conn=null,guest=null,isHost=false,roomId='',tries=0,joined=false,over=false;
+function $(i){return document.getElementById(i)}
+function show(id){['home','join','chat','ended'].forEach(function(x){$(x).classList.toggle('hide',x!==id)})}
+function b64(buf){var s='';new Uint8Array(buf).forEach(function(b){s+=String.fromCharCode(b)});return btoa(s)}
+function unb64(s){return Uint8Array.from(atob(s),function(c){return c.charCodeAt(0)})}
+function derive(pass,salt){
+  return crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']).then(function(km){
+    return crypto.subtle.deriveKey({name:'PBKDF2',salt:enc.encode(salt),iterations:150000,hash:'SHA-256'},km,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+  });
+}
+function encrypt(t){
+  var iv=crypto.getRandomValues(new Uint8Array(12));
+  return crypto.subtle.encrypt({name:'AES-GCM',iv:iv},key,enc.encode(t)).then(function(c){return b64(iv)+'.'+b64(c)});
+}
+function decrypt(s){
+  var p=s.split('.');
+  return crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(p[0])},key,unb64(p[1])).then(function(d){return dec.decode(d)});
+}
+function rid(){
+  var a=crypto.getRandomValues(new Uint8Array(16)),s='r';
+  a.forEach(function(n){s+='abcdefghijklmnopqrstuvwxyz0123456789'.charAt(n%36)});
+  return s;
+}
+var call=null,ls=null;
+function stopCall(){
+  try{if(call)call.close()}catch(e){}
+  if(ls){ls.getTracks().forEach(function(t){t.stop()})}
+  ls=null;call=null;$('rv').srcObject=null;$('lv').srcObject=null;$('vbox').classList.add('hide');
+}
+function media(v){return navigator.mediaDevices.getUserMedia({audio:true,video:v?{facingMode:'user'}:false})}
+function showCall(c){
+  call=c;$('lv').srcObject=ls;$('lv').style.display=ls.getVideoTracks().length?'block':'none';
+  $('vbox').classList.remove('hide');
+  c.on('stream',function(s){$('rv').srcObject=s});
+  c.on('close',stopCall);
+}
+function startCall(v){
+  if(call||!link())return;
+  media(v).then(function(s){ls=s;showCall(peer.call(link().peer,s,{metadata:{v:v}}))}).catch(function(){alert('Camera / mic permission kudu')});
+}
+function bindCall(){
+  peer.on('call',function(c){
+    var l=link();
+    if(!l||c.peer!==l.peer||call){c.close();return}
+    var v=c.metadata&&c.metadata.v;
+    if(!confirm('Friend '+(v?'video':'voice')+' call panranga. Accept?')){c.close();return}
+    media(v).then(function(s){ls=s;c.answer(s);showCall(c)}).catch(function(){c.close()});
+  });
+}
+function link(){return isHost?guest:conn}
+function addMsg(t,me){
+  var d=document.createElement('div');d.className='b '+(me?'me':'them');d.textContent=t;
+  $('msgs').appendChild(d);$('msgs').scrollTop=$('msgs').scrollHeight;
+}
+function finish(m){
+  if(over)return;over=true;stopCall();
+  try{peer.destroy()}catch(e){}
+  $('msgs').innerHTML='';$('msg').value='';$('linkbox').textContent='';
+  $('endmsg').textContent=m;key=null;guest=null;conn=null;
+  try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+  show('ended');
+}
+function onMsg(o){
+  if(o.t==='msg')addMsg(o.x,false);
+  else if(o.t==='end')finish('Other person ended the chat.');
+}
+function send(o){
+  var l=link();if(!l||!key)return;
+  encrypt(JSON.stringify(o)).then(function(m){l.send({t:'m',m:m})});
+}
+function startChat(){
+  show('chat');
+  $('status').textContent=isHost?'Waiting for friend...':'Connected ✅';
+}
+
+/* ---- CREATE (host) ---- */
+$('create').onclick=function(){
+  var a=$('p1').value,b=$('p2').value;
+  if(a.length<4){$('err1').textContent='Passcode minimum 4 characters';return}
+  if(a!==b){$('err1').textContent='Passcode match aagala';return}
+  isHost=true;roomId=rid();
+  derive(a,roomId).then(function(k){
+    key=k;
+    peer=new Peer(roomId);bindCall();
+    peer.on('open',function(){
+      var url=location.href.split('#')[0]+'#'+roomId;
+      $('linkbox').textContent=url;
+      startChat();
+    });
+    peer.on('error',function(){if(!over)finish('Connection error. Chat ended.')});
+    peer.on('connection',function(c){
+      c.on('open',function(){
+        if(guest){c.send({t:'full'});setTimeout(function(){c.close()},400)}
+      });
+      c.on('data',function(d){
+        if(c===guest){
+          decrypt(d.m).then(function(t){onMsg(JSON.parse(t))}).catch(function(){});
+          return;
+        }
+        if(guest||d.t!=='join'||tries>=5)return;
+        decrypt(d.m).then(function(t){
+          if(t!=='hello')throw 0;
+          guest=c;return encrypt('ok');
+        }).then(function(m){
+          c.send({t:'ok',m:m});
+          $('status').textContent='Friend joined ✅';$('vid').classList.remove('hide');$('voc').classList.remove('hide');
+          $('linkwrap').classList.add('hide');
+        }).catch(function(){
+          tries++;c.send({t:'bad'});setTimeout(function(){c.close()},400);
+        });
+      });
+      c.on('close',function(){if(c===guest)finish('Other person left. Chat ended.')});
+    });
+  });
+};
+
+/* ---- JOIN (guest) ---- */
+function doJoin(){
+  var p=$('jp').value;
+  if(p.length<4){$('err2').textContent='Enter passcode';return}
+  $('err2').textContent='Connecting...';
+  derive(p,roomId).then(function(k){
+    key=k;
+    try{peer&&peer.destroy()}catch(e){}
+    peer=new Peer();bindCall();
+    peer.on('error',function(e){
+      if(over)return;
+      $('err2').textContent=(e&&e.type==='peer-unavailable')?'Link expired / chat ended':'Connection error, try again';
+    });
+    peer.on('open',function(){
+      conn=peer.connect(roomId,{reliable:true});
+      conn.on('open',function(){encrypt('hello').then(function(m){conn.send({t:'join',m:m})})});
+      conn.on('data',function(d){
+        if(d.t==='bad'){$('err2').textContent='Wrong passcode';return}
+        if(d.t==='full'){$('err2').textContent='Chat full - rendu per mattum than';return}
+        if(d.t==='ok'){
+          decrypt(d.m).then(function(t){if(t==='ok'){joined=true;isHost=false;$('vid').classList.remove('hide');$('voc').classList.remove('hide');$('linkwrap').classList.add('hide');startChat()}});
+          return;
+        }
+        if(d.t==='m'){decrypt(d.m).then(function(t){onMsg(JSON.parse(t))}).catch(function(){})}
+      });
+      conn.on('close',function(){if(joined)finish('Chat ended.');});
+    });
+  });
+}
+$('joinbtn').onclick=doJoin;
+
+/* ---- common buttons ---- */
+$('send').onclick=function(){
+  var t=$('msg').value.trim();if(!t)return;
+  addMsg(t,true);send({t:'msg',x:t});$('msg').value='';
+};
+$('msg').onkeydown=function(e){if(e.key==='Enter')$('send').onclick()};
+$('vid').onclick=function(){startCall(true)};
+$('voc').onclick=function(){startCall(false)};
+$('hang').onclick=stopCall;
+$('mute').onclick=function(){if(ls)ls.getAudioTracks().forEach(function(t){t.enabled=!t.enabled})};
+$('cam').onclick=function(){if(ls)ls.getVideoTracks().forEach(function(t){t.enabled=!t.enabled})};
+$('copy').onclick=function(){
+  var u=$('linkbox').textContent;
+  if(navigator.clipboard){navigator.clipboard.writeText(u)}
+  $('copy').textContent='Copied ✅';
+};
+$('end').onclick=function(){
+  var l=link();
+  if(l&&key){encrypt(JSON.stringify({t:'end'})).then(function(m){l.send({t:'m',m:m});setTimeout(function(){finish('You ended the chat.')},300)})}
+  else finish('You ended the chat.');
+};
+
+/* ---- open via link? ---- */
+var h=location.hash.replace('#','');
+if(h.length>5){roomId=h;show('join')}
+
+/* ---- screenshot / copy deterrents (best effort) ---- */
+var sc=$('sc');
+document.addEventListener('contextmenu',function(e){e.preventDefault()});
+document.addEventListener('copy',function(e){e.preventDefault()});
+document.addEventListener('keydown',function(e){
+  var k=(e.key||'').toLowerCase();
+  if(k==='printscreen'||k==='meta'||(e.ctrlKey&&['p','s','u'].indexOf(k)>-1)||(e.metaKey&&e.shiftKey)){
+    try{navigator.clipboard.writeText('')}catch(x){}
+    sc.classList.add('blur');e.preventDefault();
+    setTimeout(function(){if(document.hasFocus())sc.classList.remove('blur')},1500);
+  }
+});
+window.addEventListener('blur',function(){sc.classList.add('blur')});
+window.addEventListener('focus',function(){sc.classList.remove('blur')});
+document.addEventListener('visibilitychange',function(){
+  if(document.hidden)sc.classList.add('blur');else sc.classList.remove('blur');
+});
+})();
+//]]>
+  </script>
+  
