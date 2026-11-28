@@ -22,10 +22,21 @@ html,body{overflow:hidden!important;margin:0!important;padding:0!important}
 #sc .bar{display:flex;gap:6px;padding-top:8px}
 #sc .bar input{margin:0;border-radius:24px;padding:12px 16px}
 #sc .bar button{margin:0;border-radius:24px;padding:12px 18px}
-#sc #vbox{position:relative;margin:8px 0;background:#000;border-radius:10px;overflow:hidden;text-align:center}
-#sc #rv{width:100%;max-height:45vh;background:#000}
-#sc #lv{position:absolute;right:8px;top:8px;width:28%;border-radius:8px;border:1px solid #475569;background:#111}
-#sc #vbox button{margin:6px 3px;padding:8px 12px}
+#sc #callui,#sc #incoming{position:fixed;top:0;left:0;right:0;bottom:0;z-index:5;background:#0b1220;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#sc #rv{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;background:#0b1220}
+#sc #av{position:absolute;font-size:96px}
+#sc #lv{position:absolute;right:12px;top:max(12px,env(safe-area-inset-top));width:30vw;max-width:140px;aspect-ratio:3/4;object-fit:cover;border-radius:14px;border:2px solid rgba(255,255,255,.3);background:#222;z-index:2;transform:scaleX(-1)}
+#sc #cinfo{position:absolute;top:max(16px,env(safe-area-inset-top));left:16px;z-index:2;text-shadow:0 1px 4px #000}
+#sc #cname{font-size:20px;font-weight:bold}
+#sc #cstat{font-size:14px;opacity:.9}
+#sc #cbtns{position:absolute;bottom:max(30px,env(safe-area-inset-bottom));left:0;right:0;display:flex;justify-content:center;gap:16px;z-index:2}
+#sc .rb{width:60px;height:60px;border-radius:50%;padding:0;font-size:24px;background:rgba(255,255,255,.22);margin:0 8px}
+#sc .rb.red{background:#ef4444}
+#sc .rb.off{background:#fff;color:#000}
+#sc #incoming{z-index:6;gap:24px;background:#0f172a}
+#sc #incoming .ring{font-size:70px}
+#sc #inmsg{font-size:20px}
+#sc.blur #callui{filter:blur(25px)}
 #sc.blur #chat{filter:blur(25px);pointer-events:none}
 @media print{body{display:none!important}}
 </style>
@@ -55,12 +66,29 @@ html,body{overflow:hidden!important;margin:0!important;padding:0!important}
       <div id="linkbox"></div>
       <button id="copy">Copy link</button>
     </div>
-    <div id="vbox" class="hide"><video id="rv" autoplay playsinline></video><video id="lv" autoplay playsinline muted></video><div><button id="mute">🎤 Mute</button><button id="cam">📷 Cam</button><button id="hang" class="red">Hang up</button></div></div>
     <div id="msgs"></div>
     <div class="bar">
       <input id="msg" placeholder="Type message..." autocomplete="off">
       <button id="send">Send</button>
     </div>
+  </div>
+
+    <div id="callui" class="hide">
+    <video id="rv" autoplay playsinline></video>
+    <div id="av" class="hide">👤</div>
+    <video id="lv" autoplay playsinline muted></video>
+    <div id="cinfo"><div id="cname">Friend</div><div id="cstat">Calling...</div></div>
+    <div id="cbtns">
+      <button id="mute" class="rb">🎤</button>
+      <button id="cam" class="rb">📷</button>
+      <button id="flip" class="rb">🔄</button>
+      <button id="hang" class="rb red">📞</button>
+    </div>
+  </div>
+  <div id="incoming" class="hide">
+    <div class="ring">📞</div>
+    <div id="inmsg">Friend calling...</div>
+    <div><button id="decl" class="rb red">✖</button><button id="acc" class="rb" style="background:#22c55e">✔</button></div>
   </div>
 
   <div id="ended" class="card hide">
@@ -102,30 +130,78 @@ function rid(){
   a.forEach(function(n){s+='abcdefghijklmnopqrstuvwxyz0123456789'.charAt(n%36)});
   return s;
 }
-var call=null,ls=null;
+var call=null,ls=null,ct=null,secs=0,facing='user',pending=null,ringTO=null;
+var ICE={config:{iceServers:[
+  {urls:'stun:stun.l.google.com:19302'},
+  {urls:'stun:global.stun.twilio.com:3478'},
+  {urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}
+]}};
+function fmt(n){var m=Math.floor(n/60),s=n%60;return (m<10?'0':'')+m+':'+(s<10?'0':'')+s}
 function stopCall(){
   try{if(call)call.close()}catch(e){}
+  try{if(pending)pending.close()}catch(e){}
   if(ls){ls.getTracks().forEach(function(t){t.stop()})}
-  ls=null;call=null;$('rv').srcObject=null;$('lv').srcObject=null;$('vbox').classList.add('hide');
+  clearInterval(ct);clearTimeout(ringTO);
+  ct=null;ls=null;call=null;pending=null;secs=0;
+  $('rv').srcObject=null;$('lv').srcObject=null;
+  $('callui').classList.add('hide');$('incoming').classList.add('hide');
 }
-function media(v){return navigator.mediaDevices.getUserMedia({audio:true,video:v?{facingMode:'user'}:false})}
-function showCall(c){
-  call=c;$('lv').srcObject=ls;$('lv').style.display=ls.getVideoTracks().length?'block':'none';
-  $('vbox').classList.remove('hide');
-  c.on('stream',function(s){$('rv').srcObject=s});
+function media(v){
+  return navigator.mediaDevices.getUserMedia({
+    audio:{echoCancellation:true,noiseSuppression:true},
+    video:v?{facingMode:facing,width:{ideal:640},height:{ideal:480}}:false
+  });
+}
+function showCall(c,v){
+  call=c;
+  $('lv').srcObject=ls;
+  $('lv').style.display=v?'block':'none';
+  $('lv').style.transform='scaleX(-1)';
+  $('rv').style.visibility=v?'visible':'hidden';
+  $('av').classList.toggle('hide',!!v);
+  $('cam').style.display=v?'':'none';
+  $('flip').style.display=v?'':'none';
+  $('mute').textContent='🎤';$('mute').classList.remove('off');
+  $('cam').textContent='📷';$('cam').classList.remove('off');
+  $('cstat').textContent='Connecting...';
+  $('callui').classList.remove('hide');
+  c.on('stream',function(st){
+    var rv=$('rv');rv.srcObject=st;
+    var pl=rv.play();if(pl&&pl.catch)pl.catch(function(){});
+    clearTimeout(ringTO);
+    if(!ct){
+      secs=0;$('cstat').textContent='00:00';
+      ct=setInterval(function(){secs++;$('cstat').textContent=fmt(secs)},1000);
+    }
+  });
   c.on('close',stopCall);
+  c.on('error',stopCall);
+  ringTO=setTimeout(function(){
+    if(!ct){stopCall();alert('Call connect aagala. Friend answer pannala illa network issue.')}
+  },40000);
 }
 function startCall(v){
-  if(call||!link())return;
-  media(v).then(function(s){ls=s;showCall(peer.call(link().peer,s,{metadata:{v:v}}))}).catch(function(){alert('Camera / mic permission kudu')});
+  if(call||pending||!link())return;
+  media(v).then(function(s){
+    ls=s;$('cstat').textContent='Calling...';
+    showCall(peer.call(link().peer,s,{metadata:{v:v}}),v);
+    $('cstat').textContent='Calling...';
+  }).catch(function(){alert('Camera / mic permission kudu (Allow pannu)')});
 }
 function bindCall(){
   peer.on('call',function(c){
     var l=link();
-    if(!l||c.peer!==l.peer||call){c.close();return}
-    var v=c.metadata&&c.metadata.v;
-    if(!confirm('Friend '+(v?'video':'voice')+' call panranga. Accept?')){c.close();return}
-    media(v).then(function(s){ls=s;c.answer(s);showCall(c)}).catch(function(){c.close()});
+    if(!l||c.peer!==l.peer||call||pending){c.close();return}
+    var v=!!(c.metadata&&c.metadata.v);
+    pending=c;
+    $('inmsg').textContent='Friend '+(v?'video':'voice')+' call...';
+    $('incoming').classList.remove('hide');
+    c.on('close',function(){if(pending===c){pending=null;$('incoming').classList.add('hide')}});
+    $('acc').onclick=function(){
+      $('incoming').classList.add('hide');pending=null;
+      media(v).then(function(s){ls=s;showCall(c,v);c.answer(s)}).catch(function(){c.close();alert('Camera / mic permission kudu (Allow pannu)')});
+    };
+    $('decl').onclick=function(){pending=null;$('incoming').classList.add('hide');c.close()};
   });
 }
 function link(){return isHost?guest:conn}
@@ -162,7 +238,7 @@ $('create').onclick=function(){
   isHost=true;roomId=rid();
   derive(a,roomId).then(function(k){
     key=k;
-    peer=new Peer(roomId);bindCall();
+    peer=new Peer(roomId,ICE);bindCall();
     peer.on('open',function(){
       var url=location.href.split('#')[0]+'#'+roomId;
       $('linkbox').textContent=url;
@@ -203,7 +279,7 @@ function doJoin(){
   derive(p,roomId).then(function(k){
     key=k;
     try{peer&&peer.destroy()}catch(e){}
-    peer=new Peer();bindCall();
+    peer=new Peer(undefined,ICE);bindCall();
     peer.on('error',function(e){
       if(over)return;
       $('err2').textContent=(e&&e.type==='peer-unavailable')?'Link expired / chat ended':'Connection error, try again';
@@ -235,8 +311,28 @@ $('msg').onkeydown=function(e){if(e.key==='Enter')$('send').onclick()};
 $('vid').onclick=function(){startCall(true)};
 $('voc').onclick=function(){startCall(false)};
 $('hang').onclick=stopCall;
-$('mute').onclick=function(){if(ls)ls.getAudioTracks().forEach(function(t){t.enabled=!t.enabled})};
-$('cam').onclick=function(){if(ls)ls.getVideoTracks().forEach(function(t){t.enabled=!t.enabled})};
+$('mute').onclick=function(){
+  if(!ls)return;var on=true;
+  ls.getAudioTracks().forEach(function(t){t.enabled=!t.enabled;on=t.enabled});
+  $('mute').textContent=on?'🎤':'🔇';$('mute').classList.toggle('off',!on);
+};
+$('cam').onclick=function(){
+  if(!ls)return;var on=true;
+  ls.getVideoTracks().forEach(function(t){t.enabled=!t.enabled;on=t.enabled});
+  $('cam').textContent=on?'📷':'🚫';$('cam').classList.toggle('off',!on);
+};
+$('flip').onclick=function(){
+  if(!ls||!call)return;
+  facing=(facing==='user')?'environment':'user';
+  ls.getVideoTracks().forEach(function(t){t.stop();ls.removeTrack(t)});
+  navigator.mediaDevices.getUserMedia({video:{facingMode:facing}}).then(function(ns){
+    var nt=ns.getVideoTracks()[0];
+    var snd=call.peerConnection.getSenders().filter(function(x){return x.track===null||x.track.kind==='video'})[0];
+    if(snd)snd.replaceTrack(nt);
+    ls.addTrack(nt);$('lv').srcObject=ls;
+    $('lv').style.transform=(facing==='user')?'scaleX(-1)':'none';
+  }).catch(function(){});
+};
 $('copy').onclick=function(){
   var u=$('linkbox').textContent;
   if(navigator.clipboard){navigator.clipboard.writeText(u)}
@@ -272,4 +368,3 @@ document.addEventListener('visibilitychange',function(){
 })();
 //]]>
 </script>
-
