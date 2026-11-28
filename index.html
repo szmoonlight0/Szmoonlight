@@ -138,7 +138,7 @@ function rid(){
   a.forEach(function(n){s+='abcdefghijklmnopqrstuvwxyz0123456789'.charAt(n%36)});
   return s;
 }
-var call=null,ls=null,ct=null,secs=0,facing='user',pending=null,ringTO=null,vok=false,myRf=null,peerFp=null,vTO=null,cv=false;
+var call=null,ls=null,ct=null,secs=0,facing='user',pending=null,ringTO=null,vok=false,myRf=null,peerFp=null,vTO=null,cv=false,fpBusy=false;
 /* ===== SETTINGS: fill these with YOUR OWN servers (leave empty = free public servers) ===== */
 var CFG={
   peerHost:'',          /* e.g. 'my-chat-peer.onrender.com' */
@@ -157,7 +157,7 @@ function stopCall(){
   try{if(pending)pending.close()}catch(e){}
   if(ls){ls.getTracks().forEach(function(t){t.stop()})}
   clearInterval(ct);clearTimeout(ringTO);
-  ct=null;ls=null;call=null;pending=null;secs=0;vok=false;myRf=null;peerFp=null;clearTimeout(vTO);
+  ct=null;ls=null;call=null;pending=null;secs=0;vok=false;myRf=null;peerFp=null;fpBusy=false;clearTimeout(vTO);
   $('rv').srcObject=null;$('lv').srcObject=null;
   $('callui').classList.add('hide');$('incoming').classList.add('hide');
 }
@@ -184,23 +184,32 @@ function showCall(c,v){
     var rv=$('rv');rv.srcObject=st;
     var pl=rv.play();if(pl&&pl.catch)pl.catch(function(){});
     clearTimeout(ringTO);
-    if(myRf)return;
+    if(fpBusy)return;fpBusy=true;
     $('cstat').textContent='Verifying security...';
-    try{
-      var pc=c.peerConnection;
-      myRf=fpOf(pc.remoteDescription.sdp);
-      send({t:'fp',f:fpOf(pc.localDescription.sdp)});
-    }catch(e){stopCall();alert('Security check fail aachu. Call cut pannitten.');return}
     vTO=setTimeout(function(){
       if(!vok){stopCall();alert('Security check mudiyala. Call cut pannitten.')}
-    },15000);
-    checkFp();
+    },20000);
+    sendFp(c);
   });
   c.on('close',stopCall);
   c.on('error',stopCall);
   ringTO=setTimeout(function(){
     if(!ct){stopCall();alert('Call connect aagala. Friend answer pannala illa network issue.')}
   },40000);
+}
+function sendFp(c){
+  (function t(){
+    if(!call||call!==c)return;
+    try{
+      var pc=c.peerConnection;
+      if(pc.localDescription&&pc.localDescription.sdp&&pc.remoteDescription&&pc.remoteDescription.sdp){
+        myRf=fpOf(pc.remoteDescription.sdp);
+        send({t:'fp',f:fpOf(pc.localDescription.sdp)});
+        checkFp();return;
+      }
+    }catch(e){}
+    setTimeout(t,250);
+  })();
 }
 function fpOf(sdp){
   var m=sdp.match(/a=fingerprint:\S+ \S+/g)||[],u=[];
