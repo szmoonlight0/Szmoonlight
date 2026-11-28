@@ -1,267 +1,492 @@
-<style>
-#sc,#sc *{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;font-family:Arial,sans-serif}
-#sc input{-webkit-user-select:text;user-select:text}
-#sc{max-width:480px;margin:0 auto;background:#0f172a;color:#e2e8f0;min-height:80vh;border-radius:12px;padding:12px}
-#sc .card{padding:20px;text-align:center}
-#sc h2{margin:0 0 14px}
-#sc input{width:100%;padding:12px;margin:6px 0;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff;font-size:16px}
-#sc button{padding:11px 16px;border:0;border-radius:8px;background:#22c55e;color:#fff;font-size:15px;cursor:pointer;margin-top:6px}
-#sc button.red{background:#ef4444}
-#sc .err{color:#f87171;min-height:20px;margin-top:8px;font-size:14px}
-#sc .hide{display:none}
-#sc .top{display:flex;gap:6px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-#sc .top button{margin:0;padding:8px 12px}
-#sc #linkbox{background:#1e293b;border-radius:8px;padding:8px;margin:8px 0;font-size:12px;word-break:break-all;-webkit-user-select:text;user-select:text}
-#sc #msgs{height:55vh;overflow-y:auto;padding:6px;display:flex;flex-direction:column;gap:6px}
-#sc .b{max-width:80%;padding:8px 12px;border-radius:12px;font-size:15px;word-wrap:break-word}
-#sc .me{align-self:flex-end;background:#2563eb}
-#sc .them{align-self:flex-start;background:#334155}
-#sc .bar{display:flex;gap:6px}
-#sc .bar input{margin:0}
-#sc .bar button{margin:0}
-#sc #vbox{position:relative;margin:8px 0;background:#000;border-radius:10px;overflow:hidden;text-align:center}
-#sc #rv{width:100%;max-height:45vh;background:#000}
-#sc #lv{position:absolute;right:8px;top:8px;width:28%;border-radius:8px;border:1px solid #475569;background:#111}
-#sc #vbox button{margin:6px 3px;padding:8px 12px}
-#sc.blur #chat{filter:blur(25px);pointer-events:none}
-@media print{body{display:none!important}}
-</style>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+<!-- This site is hosted on Netlify. Anyone can build and deploy a site
+     like this one for free: https://netlify.new/?utm_campaign=loops&utm_source=ai-legible&utm_medium=owned&utm_content=comment&utm_id=2ee02287-7ac3-42b7-8760-701d5bc84813
+     Netlify hosting facts for this site: static/SSR served via Netlify Edge. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="robots" content="noindex" />
+  <title>Private Chat</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --bg-grad: radial-gradient(circle at 50% 0%, #1e3a5f 0%, #0f172a 60%);
+      --surface: #1e293b;
+      --surface-2: #0f172a;
+      --btn-sec: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #334155;
+      --accent: #38bdf8;
+      --accent-text: #0f172a;
+      --me-bg: #2563eb;
+      --me-text: #ffffff;
+      --them-bg: #334155;
+      --them-text: #f8fafc;
+      --send-bg: #22c55e;
+      --send-text: #052e16;
+      --invite-bg: #172554;
+      --invite-border: #3b82f6;
+      --invite-text: #bfdbfe;
+    }
 
-<div id="sc">
-  <div id="home" class="card">
-    <h2>🔒 Secret Chat</h2>
-    <input id="p1" type="password" placeholder="Enter passcode" autocomplete="off">
-    <input id="p2" type="password" placeholder="Confirm passcode" autocomplete="off">
-    <button id="create">Create Chat</button>
-    <div id="err1" class="err"></div>
+    body.theme-white {
+      --bg: #f1f5f9;
+      --bg-grad: radial-gradient(circle at 50% 0%, #dbeafe 0%, #f1f5f9 65%);
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --btn-sec: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+      --accent: #0284c7;
+      --accent-text: #ffffff;
+      --me-bg: #1d4ed8;
+      --me-text: #ffffff;
+      --them-bg: #e2e8f0;
+      --them-text: #0f172a;
+      --send-bg: #16a34a;
+      --send-text: #ffffff;
+      --invite-bg: #eff6ff;
+      --invite-border: #60a5fa;
+      --invite-text: #1e3a8a;
+    }
+
+    body.theme-blue {
+      --bg: #071936;
+      --bg-grad: radial-gradient(circle at 50% 0%, #1d4ed8 0%, #071936 65%);
+      --surface: #0c2652;
+      --surface-2: #071936;
+      --btn-sec: #173b78;
+      --text: #eff6ff;
+      --muted: #93c5fd;
+      --border: #1e40af;
+      --accent: #60a5fa;
+      --accent-text: #041b2d;
+      --me-bg: #3b82f6;
+      --me-text: #ffffff;
+      --them-bg: #172554;
+      --them-text: #eff6ff;
+      --send-bg: #38bdf8;
+      --send-text: #041b2d;
+      --invite-bg: #1e3a8a;
+      --invite-border: #60a5fa;
+      --invite-text: #dbeafe;
+    }
+
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    html, body { height: 100%; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      height: 100dvh; display: flex; flex-direction: column;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+    [hidden] { display: none !important; }
+
+    /* Cards (create / join / ended / lock) */
+    .screen {
+      position: fixed; inset: 0; background: var(--bg-grad);
+      display: flex; flex-direction: column; justify-content: center;
+      align-items: center; padding: 24px; z-index: 10;
+    }
+    .card {
+      background: var(--surface); padding: 28px 24px; border-radius: 18px;
+      width: 100%; max-width: 360px; text-align: center;
+      border: 1px solid var(--border); box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+    }
+    .lock-icon {
+      width: 52px; height: 52px; margin: 0 auto 14px; border-radius: 50%;
+      background: rgba(56,189,248,0.14); color: var(--accent);
+      display: grid; place-items: center; font-size: 24px;
+    }
+    .card h2 { margin: 0 0 8px; font-size: 20px; }
+    .card p { margin: 0 0 20px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+    .card input {
+      width: 100%; padding: 14px; font-size: 16px; text-align: center;
+      border-radius: 12px; border: 1px solid var(--border);
+      background: var(--surface-2); color: var(--text); margin-bottom: 12px; outline: none;
+    }
+    .card input:focus { border-color: var(--accent); }
+    .btn {
+      width: 100%; padding: 13px; border: none; border-radius: 12px;
+      background: var(--accent); color: var(--accent-text); font-weight: 700;
+      font-size: 15px; cursor: pointer;
+    }
+    .btn:disabled { opacity: 0.6; cursor: wait; }
+    .btn.secondary { background: var(--btn-sec); color: var(--text); margin-top: 10px; }
+    .error { color: #f87171; font-size: 13px; margin-top: 10px; min-height: 18px; }
+
+    .theme-picker {
+      display: flex; gap: 6px; justify-content: center; margin-top: 16px;
+    }
+
+    /* Chat screen */
+    #chatScreen { display: flex; flex-direction: column; height: 100dvh; }
+    header {
+      padding: 12px 14px; background: var(--surface); border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      flex-wrap: wrap;
+    }
+    .status { font-size: 12px; margin-top: 3px; display: flex; align-items: center; gap: 6px; color: var(--muted); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; }
+    .dot.on { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
+    .dot.wait { background: #f59e0b; }
+    .header-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .small-btn {
+      background: var(--btn-sec); color: var(--text); border: 1px solid var(--border);
+      padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .small-btn.active {
+      background: var(--accent); color: var(--accent-text); border-color: var(--accent);
+    }
+    .small-btn.danger { background: transparent; border-color: #7f1d1d; color: #ef4444; }
+
+    .invite {
+      margin: 12px 16px 0; padding: 14px; border-radius: 14px;
+      background: var(--invite-bg); border: 1px dashed var(--invite-border);
+      font-size: 13px; color: var(--invite-text);
+    }
+    .invite strong { color: var(--text); }
+    .invite-row { display: flex; gap: 8px; margin-top: 10px; }
+    .invite-row input {
+      flex: 1; min-width: 0; padding: 9px 10px; border-radius: 8px;
+      border: 1px solid var(--invite-border); background: var(--surface-2);
+      color: var(--text); font-size: 12px;
+    }
+
+    #chat {
+      flex: 1; overflow-y: auto; padding: 16px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .msg {
+      max-width: 78%; padding: 10px 14px; border-radius: 14px;
+      word-wrap: break-word; white-space: pre-wrap; font-size: 15px; line-height: 1.4;
+    }
+    .msg time { display: block; font-size: 10px; opacity: 0.65; margin-top: 4px; text-align: right; }
+    .me { align-self: flex-end; background: var(--me-bg); color: var(--me-text); border-bottom-right-radius: 4px; }
+    .them { align-self: flex-start; background: var(--them-bg); color: var(--them-text); border-bottom-left-radius: 4px; }
+    .sys {
+      align-self: center; font-size: 12px; color: var(--muted);
+      background: var(--surface); border: 1px solid var(--border);
+      padding: 6px 12px; border-radius: 999px; text-align: center;
+    }
+    #msgForm {
+      display: flex; gap: 8px; padding: 12px; padding-bottom: max(12px, env(safe-area-inset-bottom));
+      background: var(--surface); border-top: 1px solid var(--border);
+    }
+    #msgForm input {
+      flex: 1; min-width: 0; padding: 12px 14px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 15px;
+    }
+    #msgForm input:disabled { opacity: 0.5; }
+    #msgForm button {
+      padding: 12px 18px; border: none; border-radius: 10px;
+      background: var(--send-bg); color: var(--send-text); font-weight: 700; cursor: pointer;
+    }
+    #msgForm button:disabled { background: var(--btn-sec); color: var(--muted); cursor: not-allowed; }
+  </style>
+</head>
+<body class="theme-black">
+
+  <!-- Create a new private chat -->
+  <div id="createScreen" class="screen" hidden>
+    <form class="card" id="createForm">
+      <div class="lock-icon">🔒</div>
+      <h2>Start a Private Chat</h2>
+      <p>Choose a secret passcode. Only one other person who knows it can join — the chat is limited to two members.</p>
+      <input id="newPass" type="password" placeholder="Choose a passcode" autocomplete="new-password" minlength="4" maxlength="100" required />
+      <input id="newPass2" type="password" placeholder="Confirm passcode" autocomplete="new-password" minlength="4" maxlength="100" required />
+      <button class="btn" id="createBtn" type="submit">Create chat</button>
+      <div class="error" id="createErr"></div>
+      <div class="theme-picker">
+        <button type="button" class="small-btn active" data-theme="black">Black</button>
+        <button type="button" class="small-btn" data-theme="white">White</button>
+        <button type="button" class="small-btn" data-theme="blue">Blue</button>
+      </div>
+    </form>
   </div>
 
-  <div id="join" class="card hide">
-    <h2>🔑 Join Chat</h2>
-    <input id="jp" type="password" placeholder="Enter passcode" autocomplete="off">
-    <button id="joinbtn">Join</button>
-    <div id="err2" class="err"></div>
+  <!-- Join an existing chat with the passcode -->
+  <div id="joinScreen" class="screen" hidden>
+    <form class="card" id="joinForm">
+      <div class="lock-icon">🔒</div>
+      <h2 id="joinTitle">Enter Passcode</h2>
+      <p id="joinDesc">You've been invited to a private two‑person chat. Enter the passcode to join.</p>
+      <input id="joinPass" type="password" placeholder="Enter passcode" autocomplete="off" required />
+      <button class="btn" id="joinBtn" type="submit">Unlock</button>
+      <div class="error" id="joinErr"></div>
+      <div class="theme-picker">
+        <button type="button" class="small-btn active" data-theme="black">Black</button>
+        <button type="button" class="small-btn" data-theme="white">White</button>
+        <button type="button" class="small-btn" data-theme="blue">Blue</button>
+      </div>
+    </form>
   </div>
 
-  <div id="chat" class="hide">
-    <div class="top">
-      <b id="status">Waiting for friend...</b>
-      <span><button id="vid" class="hide">📹</button> <button id="voc" class="hide">📞</button> <button id="end" class="red">End Chat</button></span>
+  <!-- Chat ended / unavailable -->
+  <div id="endedScreen" class="screen" hidden>
+    <div class="card">
+      <div class="lock-icon">💬</div>
+      <h2 id="endedTitle">Chat ended</h2>
+      <p id="endedText">This chat and all its messages were deleted.</p>
+      <button class="btn" id="startNewBtn">Start a new private chat</button>
     </div>
-    <div id="linkwrap">
-      <div id="linkbox"></div>
-      <button id="copy">Copy link</button>
-    </div>
-    <div id="vbox" class="hide"><video id="rv" autoplay playsinline></video><video id="lv" autoplay playsinline muted></video><div><button id="mute">🎤 Mute</button><button id="cam">📷 Cam</button><button id="hang" class="red">Hang up</button></div></div>
-    <div id="msgs"></div>
-    <div class="bar">
-      <input id="msg" placeholder="Type message..." autocomplete="off">
-      <button id="send">Send</button>
-    </div>
   </div>
 
-  <div id="ended" class="card hide">
-    <h2>Chat ended</h2>
-    <p id="endmsg"></p>
+  <!-- Chat -->
+  <div id="chatScreen" hidden>
+    <header>
+      <div>
+        <strong>Private Chat</strong>
+        <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Offline</span></div>
+      </div>
+      <div class="header-actions">
+        <button class="small-btn active" type="button" data-theme="black">Black</button>
+        <button class="small-btn" type="button" data-theme="white">White</button>
+        <button class="small-btn" type="button" data-theme="blue">Blue</button>
+        <button class="small-btn" id="copyLinkBtn" type="button">Copy link</button>
+        <button class="small-btn danger" id="endBtn" type="button">End chat</button>
+      </div>
+    </header>
+
+    <div class="invite" id="invite" hidden>
+      <strong>Waiting for the other member.</strong> Send them this link, and tell them the passcode separately.
+      The chat box unlocks when you're both here.
+      <div class="invite-row">
+        <input id="inviteLink" readonly />
+        <button class="small-btn" id="inviteCopyBtn" type="button">Copy</button>
+      </div>
+    </div>
+
+    <div id="chat">
+      <div class="sys">🔒 Only two members can ever join this chat. "End chat" deletes it for both of you.</div>
+    </div>
+
+    <form id="msgForm">
+      <input id="msgInput" type="text" placeholder="Waiting for the other member…" autocomplete="off" maxlength="2000" disabled />
+      <button type="submit" id="sendBtn" disabled>Send</button>
+    </form>
   </div>
-</div>
 
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script>
-//<![CDATA[
-(function(){
-var enc=new TextEncoder(),dec=new TextDecoder();
-var key=null,peer=null,conn=null,guest=null,isHost=false,roomId='',tries=0,joined=false,over=false;
-function $(i){return document.getElementById(i)}
-function show(id){['home','join','chat','ended'].forEach(function(x){$(x).classList.toggle('hide',x!==id)})}
-function b64(buf){var s='';new Uint8Array(buf).forEach(function(b){s+=String.fromCharCode(b)});return btoa(s)}
-function unb64(s){return Uint8Array.from(atob(s),function(c){return c.charCodeAt(0)})}
-function derive(pass,salt){
-  return crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']).then(function(km){
-    return crypto.subtle.deriveKey({name:'PBKDF2',salt:enc.encode(salt),iterations:150000,hash:'SHA-256'},km,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
-  });
-}
-function encrypt(t){
-  var iv=crypto.getRandomValues(new Uint8Array(12));
-  return crypto.subtle.encrypt({name:'AES-GCM',iv:iv},key,enc.encode(t)).then(function(c){return b64(iv)+'.'+b64(c)});
-}
-function decrypt(s){
-  var p=s.split('.');
-  return crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(p[0])},key,unb64(p[1])).then(function(d){return dec.decode(d)});
-}
-function rid(){
-  var a=crypto.getRandomValues(new Uint8Array(16)),s='r';
-  a.forEach(function(n){s+='abcdefghijklmnopqrstuvwxyz0123456789'.charAt(n%36)});
-  return s;
-}
-var call=null,ls=null;
-function stopCall(){
-  try{if(call)call.close()}catch(e){}
-  if(ls){ls.getTracks().forEach(function(t){t.stop()})}
-  ls=null;call=null;$('rv').srcObject=null;$('lv').srcObject=null;$('vbox').classList.add('hide');
-}
-function media(v){return navigator.mediaDevices.getUserMedia({audio:true,video:v?{facingMode:'user'}:false})}
-function showCall(c){
-  call=c;$('lv').srcObject=ls;$('lv').style.display=ls.getVideoTracks().length?'block':'none';
-  $('vbox').classList.remove('hide');
-  c.on('stream',function(s){$('rv').srcObject=s});
-  c.on('close',stopCall);
-}
-function startCall(v){
-  if(call||!link())return;
-  media(v).then(function(s){ls=s;showCall(peer.call(link().peer,s,{metadata:{v:v}}))}).catch(function(){alert('Camera / mic permission kudu')});
-}
-function bindCall(){
-  peer.on('call',function(c){
-    var l=link();
-    if(!l||c.peer!==l.peer||call){c.close();return}
-    var v=c.metadata&&c.metadata.v;
-    if(!confirm('Friend '+(v?'video':'voice')+' call panranga. Accept?')){c.close();return}
-    media(v).then(function(s){ls=s;c.answer(s);showCall(c)}).catch(function(){c.close()});
-  });
-}
-function link(){return isHost?guest:conn}
-function addMsg(t,me){
-  var d=document.createElement('div');d.className='b '+(me?'me':'them');d.textContent=t;
-  $('msgs').appendChild(d);$('msgs').scrollTop=$('msgs').scrollHeight;
-}
-function finish(m){
-  if(over)return;over=true;stopCall();
-  try{peer.destroy()}catch(e){}
-  $('msgs').innerHTML='';$('msg').value='';$('linkbox').textContent='';
-  $('endmsg').textContent=m;key=null;guest=null;conn=null;
-  try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
-  show('ended');
-}
-function onMsg(o){
-  if(o.t==='msg')addMsg(o.x,false);
-  else if(o.t==='end')finish('Other person ended the chat.');
-}
-function send(o){
-  var l=link();if(!l||!key)return;
-  encrypt(JSON.stringify(o)).then(function(m){l.send({t:'m',m:m})});
-}
-function startChat(){
-  show('chat');
-  $('status').textContent=isHost?'Waiting for friend...':'Connected ✅';
-}
+  <script type="module">
+    const $ = (id) => document.getElementById(id);
+    const screens = ["createScreen", "joinScreen", "endedScreen", "chatScreen"];
+    const show = (id) => screens.forEach((s) => ($(s).hidden = s !== id));
 
-/* ---- CREATE (host) ---- */
-$('create').onclick=function(){
-  var a=$('p1').value,b=$('p2').value;
-  if(a.length<4){$('err1').textContent='Passcode minimum 4 characters';return}
-  if(a!==b){$('err1').textContent='Passcode match aagala';return}
-  isHost=true;roomId=rid();
-  derive(a,roomId).then(function(k){
-    key=k;
-    peer=new Peer(roomId);bindCall();
-    peer.on('open',function(){
-      var url=location.href.split('#')[0]+'#'+roomId;
-      $('linkbox').textContent=url;
-      startChat();
-    });
-    peer.on('error',function(){if(!over)finish('Connection error. Chat ended.')});
-    peer.on('connection',function(c){
-      c.on('open',function(){
-        if(guest){c.send({t:'full'});setTimeout(function(){c.close()},400)}
+    const url = new URL(location.href);
+    let roomId = url.searchParams.get("room");
+    let token = null;
+    let mySlot = null;
+    let lastId = 0;
+    let pollTimer = null;
+    let lastState = "";
+    let partnerOnline = false;
+    let sending = false;
+    let lockedByAway = false;
+    let savedPasscode = "";
+
+    const tokenKey = (id) => "privatechat:" + id;
+    const themeKey = "privatechat:theme";
+    const shareLink = () => location.origin + location.pathname + "?room=" + encodeURIComponent(roomId);
+
+    function applyTheme(theme) {
+      const valid = ["black", "white", "blue"].includes(theme) ? theme : "black";
+      document.body.classList.remove("theme-black", "theme-white", "theme-blue");
+      document.body.classList.add("theme-" + valid);
+      try { localStorage.setItem(themeKey, valid); } catch {}
+      document.querySelectorAll("[data-theme]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.theme === valid);
       });
-      c.on('data',function(d){
-        if(c===guest){
-          decrypt(d.m).then(function(t){onMsg(JSON.parse(t))}).catch(function(){});
-          return;
+    }
+
+    document.querySelectorAll("[data-theme]").forEach((btn) => {
+      btn.addEventListener("click", () => applyTheme(btn.dataset.theme));
+    });
+    applyTheme((() => { try { return localStorage.getItem(themeKey); } catch { return "black"; } })());
+
+    async function api(path, { method = "GET", body } = {}) {
+      const headers = { "content-type": "application/json" };
+      if (token) headers.authorization = "Bearer " + token;
+      const res = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+      let data = {};
+      try { data = await res.json(); } catch {}
+      return { ok: res.ok, status: res.status, data };
+    }
+
+    function addBubble(text, type, ts) {
+      const div = document.createElement("div");
+      div.className = type === "sys" ? "sys" : "msg " + type;
+      div.textContent = text;
+      if (ts) {
+        const t = document.createElement("time");
+        t.textContent = new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        div.appendChild(t);
+      }
+      const chat = $("chat");
+      const nearBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 120;
+      chat.appendChild(div);
+      if (nearBottom || type === "me") chat.scrollTop = chat.scrollHeight;
+    }
+
+    function setStatus(kind, text) {
+      $("statusDot").className = "dot " + (kind === "on" ? "on" : kind === "wait" ? "wait" : "");
+      $("statusText").textContent = text;
+    }
+
+    function setComposer(enabled, placeholder) {
+      $("msgInput").disabled = !enabled;
+      $("sendBtn").disabled = !enabled;
+      $("msgInput").placeholder = placeholder;
+    }
+
+    function pausePolling() {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+
+    function lockForReturn() {
+      if (!token || !roomId) return;
+      lockedByAway = true;
+      pausePolling();
+      setStatus("off", "Offline");
+      $("joinTitle").textContent = "Passcode Required";
+      $("joinDesc").textContent = "Enter the passcode you used to start this chat.";
+      $("joinErr").textContent = "";
+      $("joinPass").value = "";
+      show("joinScreen");
+      $("joinPass").focus();
+    }
+
+    function endChat(title, text) {
+      pausePolling();
+      lockedByAway = false;
+      savedPasscode = "";
+      if (roomId) localStorage.removeItem(tokenKey(roomId));
+      token = null;
+      $("endedTitle").textContent = title;
+      $("endedText").textContent = text;
+      history.replaceState({}, "", location.pathname);
+      show("endedScreen");
+    }
+
+    function applyPresence(members) {
+      const partner = members.find((m) => m.slot !== mySlot);
+      partnerOnline = !!partner?.online;
+      const state = !partner ? "none" : partner.online ? "on" : "off";
+
+      $("invite").hidden = state !== "none";
+      if (state === "none") {
+        setStatus("wait", "Waiting for the other member to join");
+        setComposer(false, "Waiting for the other member…");
+      } else if (state === "on") {
+        setStatus("on", "Online");
+        setComposer(true, "Type a message…");
+      } else {
+        setStatus("off", "Offline");
+        setComposer(false, "Waiting for the other member to come back…");
+      }
+
+      if (lastState && state !== lastState) {
+        if (state === "on") addBubble(lastState === "none" ? "The other member joined. Chat unlocked 🔓" : "The other member is online.", "sys");
+        if (state === "off") addBubble("The other member went offline.", "sys");
+      }
+      lastState = state;
+    }
+
+    async function poll() {
+      if (!token || lockedByAway) return;
+      const { ok, status, data } = await api(`/api/rooms/${encodeURIComponent(roomId)}/state?after=${lastId}`).catch(() => ({ ok: false, status: 0, data: {} }));
+      if (!token || lockedByAway) return;
+      if (ok) {
+        mySlot = data.you;
+        for (const m of data.messages) {
+          if (m.id <= lastId) continue;
+          lastId = m.id;
+          addBubble(m.body, m.senderSlot === mySlot ? "me" : "them", m.createdAt);
         }
-        if(guest||d.t!=='join'||tries>=5)return;
-        decrypt(d.m).then(function(t){
-          if(t!=='hello')throw 0;
-          guest=c;return encrypt('ok');
-        }).then(function(m){
-          c.send({t:'ok',m:m});
-          $('status').textContent='Friend joined ✅';$('vid').classList.remove('hide');$('voc').classList.remove('hide');
-          $('linkwrap').classList.add('hide');
-        }).catch(function(){
-          tries++;c.send({t:'bad'});setTimeout(function(){c.close()},400);
-        });
-      });
-      c.on('close',function(){if(c===guest)finish('Other person left. Chat ended.')});
-    });
-  });
-};
+        applyPresence(data.members);
+      } else if (status === 403 || status === 404) {
+        return endChat("Chat ended", "This chat was ended and all of its messages were deleted.");
+      } else {
+        setStatus("off", "Offline");
+      }
+      pollTimer = setTimeout(poll, document.hidden ? 8000 : 2000);
+    }
 
-/* ---- JOIN (guest) ---- */
-function doJoin(){
-  var p=$('jp').value;
-  if(p.length<4){$('err2').textContent='Enter passcode';return}
-  $('err2').textContent='Connecting...';
-  derive(p,roomId).then(function(k){
-    key=k;
-    try{peer&&peer.destroy()}catch(e){}
-    peer=new Peer();bindCall();
-    peer.on('error',function(e){
-      if(over)return;
-      $('err2').textContent=(e&&e.type==='peer-unavailable')?'Link expired / chat ended':'Connection error, try again';
+    function enterChat() {
+      lockedByAway = false;
+      history.replaceState({}, "", "?room=" + encodeURIComponent(roomId));
+      $("inviteLink").value = shareLink();
+      show("chatScreen");
+      pausePolling();
+      poll();
+    }
+
+    async function copy(text, btn) {
+      try {
+        await navigator.clipboard.writeText(text);
+        const old = btn.textContent;
+        btn.textContent = "Copied!";
+        setTimeout(() => (btn.textContent = old), 1500);
+      } catch {
+        $("inviteLink").select();
+      }
+    }
+
+    // ----- Create -----
+    $("createForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const p1 = $("newPass").value, p2 = $("newPass2").value;
+      $("createErr").textContent = "";
+      if (p1.length < 4) return ($("createErr").textContent = "Passcode must be at least 4 characters.");
+      if (p1 !== p2) return ($("createErr").textContent = "Passcodes don't match.");
+      $("createBtn").disabled = true;
+      const { ok, data } = await api("/api/rooms", { method: "POST", body: { passcode: p1 } }).catch(() => ({ ok: false, data: {} }));
+      $("createBtn").disabled = false;
+      if (!ok) return ($("createErr").textContent = data.error || "Couldn't create the chat. Try again.");
+      savedPasscode = p1;
+      $("newPass").value = $("newPass2").value = "";
+      roomId = data.roomId; token = data.token; mySlot = data.slot;
+      localStorage.setItem(tokenKey(roomId), token);
+      enterChat();
     });
-    peer.on('open',function(){
-      conn=peer.connect(roomId,{reliable:true});
-      conn.on('open',function(){encrypt('hello').then(function(m){conn.send({t:'join',m:m})})});
-      conn.on('data',function(d){
-        if(d.t==='bad'){$('err2').textContent='Wrong passcode';return}
-        if(d.t==='full'){$('err2').textContent='Chat full - rendu per mattum than';return}
-        if(d.t==='ok'){
-          decrypt(d.m).then(function(t){if(t==='ok'){joined=true;isHost=false;$('vid').classList.remove('hide');$('voc').classList.remove('hide');$('linkwrap').classList.add('hide');startChat()}});
-          return;
+
+    // ----- Join / Re-unlock -----
+    $("joinForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pass = $("joinPass").value;
+      if (!pass) return;
+      $("joinErr").textContent = "";
+
+      if (lockedByAway && token) {
+        if (savedPasscode && pass !== savedPasscode) {
+          $("joinPass").value = "";
+          return ($("joinErr").textContent = "Wrong passcode.");
         }
-        if(d.t==='m'){decrypt(d.m).then(function(t){onMsg(JSON.parse(t))}).catch(function(){})}
-      });
-      conn.on('close',function(){if(joined)finish('Chat ended.');});
+        savedPasscode = pass;
+        $("joinPass").value = "";
+        return enterChat();
+      }
+
+      $("joinBtn").disabled = true;
+      const { ok, status, data } = await api(`/api/rooms/${encodeURIComponent(roomId)}/join`, { method: "POST", body: { passcode: pass } }).catch(() => ({ ok: false, data: {} }));
+      $("joinBtn").disabled = false;
+      $("joinPass").value = "";
+      if (ok) {
+        savedPasscode = pass;
+        token = data.token; mySlot = data.slot;
+        localStorage.setItem(tokenKey(roomId), token);
+        return enterChat();
+      }
+      if (status === 404) return endChat("Chat not found", data.error || "This chat doesn't exist or has ended.");
+      if (status === 409) return endChat("Chat is full", "This private chat already has two members. No one else can join.");
+      $("joinErr").textContent = data.error || "Couldn't join. Try again.";
     });
-  });
-}
-$('joinbtn').onclick=doJoin;
 
-/* ---- common buttons ---- */
-$('send').onclick=function(){
-  var t=$('msg').value.trim();if(!t)return;
-  addMsg(t,true);send({t:'msg',x:t});$('msg').value='';
-};
-$('msg').onkeydown=function(e){if(e.key==='Enter')$('send').onclick()};
-$('vid').onclick=function(){startCall(true)};
-$('voc').onclick=function(){startCall(false)};
-$('hang').onclick=stopCall;
-$('mute').onclick=function(){if(ls)ls.getAudioTracks().forEach(function(t){t.enabled=!t.enabled})};
-$('cam').onclick=function(){if(ls)ls.getVideoTracks().forEach(function(t){t.enabled=!t.enabled})};
-$('copy').onclick=function(){
-  var u=$('linkbox').textContent;
-  if(navigator.clipboard){navigator.clipboard.writeText(u)}
-  $('copy').textContent='Copied ✅';
-};
-$('end').onclick=function(){
-  var l=link();
-  if(l&&key){encrypt(JSON.stringify({t:'end'})).then(function(m){l.send({t:'m',m:m});setTimeout(function(){finish('You ended the chat.')},300)})}
-  else finish('You ended the chat.');
-};
-
-/* ---- open via link? ---- */
-var h=location.hash.replace('#','');
-if(h.length>5){roomId=h;show('join')}
-
-/* ---- screenshot / copy deterrents (best effort) ---- */
-var sc=$('sc');
-document.addEventListener('contextmenu',function(e){e.preventDefault()});
-document.addEventListener('copy',function(e){e.preventDefault()});
-document.addEventListener('keydown',function(e){
-  var k=(e.key||'').toLowerCase();
-  if(k==='printscreen'||k==='meta'||(e.ctrlKey&&['p','s','u'].indexOf(k)>-1)||(e.metaKey&&e.shiftKey)){
-    try{navigator.clipboard.writeText('')}catch(x){}
-    sc.classList.add('blur');e.preventDefault();
-    setTimeout(function(){if(document.hasFocus())sc.classList.remove('blur')},1500);
-  }
-});
-window.addEventListener('blur',function(){sc.classList.add('blur')});
-window.addEventListener('focus',function(){sc.classList.remove('blur')});
-document.addEventListener('visibilitychange',function(){
-  if(document.hidden)sc.classList.add('blur');else sc.classList.remove('blur');
-});
-})();
-//]]>
-  </script>
-  
+    // ----- Chat -----
+    $("msgForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = $("msgInput").value.trim();
+      if (!text || !partnerO
