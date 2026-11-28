@@ -105,17 +105,29 @@ html,body{overflow:hidden!important;margin:0!important;padding:0!important}
   </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 //<![CDATA[
 (function(){
-/* force mobile viewport (Blogger themes often set width=1100) */
 Array.prototype.forEach.call(document.querySelectorAll('meta[name=viewport]'),function(m){m.parentNode.removeChild(m)});
 var vm=document.createElement('meta');vm.name='viewport';
 vm.content='width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover';
 document.head.appendChild(vm);
+
+/* ===== SETTINGS ===== */
+var CFG={
+  db:'https://moonlight-3cac4-default-rtdb.asia-southeast1.firebasedatabase.app',
+  turn:[]   /* optional own TURN: [{urls:['turn:HOST:80'],username:'U',credential:'P'}] */
+};
+var ICES=[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'}];
+if(CFG.turn.length){ICES=ICES.concat(CFG.turn)}
+else{ICES.push({urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'})}
+var ICE={iceServers:ICES};
+
 var enc=new TextEncoder(),dec=new TextDecoder();
-var key=null,peer=null,conn=null,guest=null,isHost=false,roomId='',tries=0,joined=false,over=false;
+var key=null,pc=null,dc=null,es=null,room='',isHost=false,polite=false,joined=false,over=false,opened=false;
+var making=false,seen={},pendIce=[],out=Promise.resolve(),chain=Promise.resolve(),jt=null,endMsg=null;
+var inCall=false,callV=false,pendingV=null,ls=null,ct=null,secs=0,facing='user',ringTO=null;
+var HB_LIMIT=300000,AWAY_LIMIT=300000,lastSeen=0,lastTick=0,hbT=null,hideT=null,hiddenAt=0;
 function $(i){return document.getElementById(i)}
 function show(id){['home','join','chat','ended'].forEach(function(x){$(x).classList.toggle('hide',x!==id)})}
 function b64(buf){var s='';new Uint8Array(buf).forEach(function(b){s+=String.fromCharCode(b)});return btoa(s)}
@@ -138,141 +150,152 @@ function rid(){
   a.forEach(function(n){s+='abcdefghijklmnopqrstuvwxyz0123456789'.charAt(n%36)});
   return s;
 }
-var call=null,ls=null,ct=null,secs=0,facing='user',pending=null,ringTO=null,vok=false,myRf=null,peerFp=null,vTO=null,cv=false,fpBusy=false;
-/* ===== SETTINGS: fill these with YOUR OWN servers (leave empty = free public servers) ===== */
-var CFG={
-  peerHost:'',          /* e.g. 'my-chat-peer.onrender.com' */
-  peerPort:443,
-  peerPath:'/',
-  turn:[]               /* e.g. [{urls:['turn:YOUR.metered.live:80','turn:YOUR.metered.live:443?transport=tcp'],username:'USER',credential:'PASS'}] */
-};
-var ICES=[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'}];
-if(CFG.turn.length){ICES=ICES.concat(CFG.turn)}
-else{ICES.push({urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'})}
-var ICE={config:{iceServers:ICES}};
-if(CFG.peerHost){ICE.host=CFG.peerHost;ICE.port=CFG.peerPort;ICE.path=CFG.peerPath;ICE.secure=true}
-function fmt(n){var m=Math.floor(n/60),s=n%60;return (m<10?'0':'')+m+':'+(s<10?'0':'')+s}
-function stopCall(){
-  try{if(call)call.close()}catch(e){}
-  try{if(pending)pending.close()}catch(e){}
-  if(ls){ls.getTracks().forEach(function(t){t.stop()})}
-  clearInterval(ct);clearTimeout(ringTO);
-  ct=null;ls=null;call=null;pending=null;secs=0;vok=false;myRf=null;peerFp=null;fpBusy=false;clearTimeout(vTO);
-  $('rv').srcObject=null;$('lv').srcObject=null;
-  $('callui').classList.add('hide');$('incoming').classList.add('hide');
+
+/* ---- Firebase signaling (all messages AES encrypted with passcode) ---- */
+function dbUrl(p){return CFG.db+'/rooms/'+room+p+'.json'}
+function sig(o){
+  var side=isHost?'h':'g',r=room;
+  out=out.then(function(){
+    return encrypt(JSON.stringify(o)).then(function(m){
+      return fetch(CFG.db+'/rooms/'+r+'/'+side+'.json',{method:'POST',body:JSON.stringify({m:m,ts:Date.now()})});
+    });
+  }).catch(function(){});
+  return out;
 }
-function media(v){
-  return navigator.mediaDevices.getUserMedia({
-    audio:{echoCancellation:true,noiseSuppression:true},
-    video:v?{facingMode:facing,width:{ideal:640},height:{ideal:480}}:false
-  }).then(function(s){s.getTracks().forEach(function(t){t.enabled=false});return s});
+function listen(side,cb){
+  es=new EventSource(dbUrl('/'+side));
+  es.addEventListener('put',function(e){
+    var d=JSON.parse(e.data),p=d.path,v=d.data;
+    if(p==='/'){if(v)Object.keys(v).sort().forEach(function(k){take(k,v[k],cb)})}
+    else{var a=p.split('/');if(a.length===2&&v)take(a[1],v,cb)}
+  });
+  es.addEventListener('cancel',function(){fatal('Firebase rules block pannuthu. Rules set pannanum.')});
 }
-function showCall(c,v){
-  call=c;
-  $('lv').srcObject=ls;
-  $('lv').style.display=v?'block':'none';
-  $('lv').style.transform='scaleX(-1)';
-  cv=v;$('rv').style.visibility='hidden';$('rv').muted=true;$('cname').textContent='Friend';
-  $('av').classList.toggle('hide',!!v);
-  $('cam').style.display=v?'':'none';
-  $('flip').style.display=v?'':'none';
-  $('mute').textContent='🎤';$('mute').classList.remove('off');
-  $('cam').textContent='📷';$('cam').classList.remove('off');
-  $('cstat').textContent='Connecting...';
-  $('callui').classList.remove('hide');
-  c.on('stream',function(st){
-    var rv=$('rv');rv.srcObject=st;
+function take(k,v,cb){
+  if(seen[k]||!v||!v.m)return;seen[k]=1;
+  chain=chain.then(function(){return cb(v.m)}).catch(function(){});
+}
+function closeAll(){
+  try{if(es)es.close()}catch(e){}
+  try{if(dc)dc.close()}catch(e){}
+  try{if(pc)pc.close()}catch(e){}
+  es=null;dc=null;pc=null;pendIce=[];
+}
+function fatal(m){
+  if(over||joined)return;
+  closeAll();key=null;clearTimeout(jt);
+  $('create').disabled=false;
+  $((isHost)?'err1':'err2').textContent=m;isHost=false;
+}
+function wipeRoom(){
+  if(isHost&&room){try{fetch(dbUrl(''),{method:'DELETE',keepalive:true})}catch(e){}}
+}
+
+/* ---- WebRTC ---- */
+function mkPc(){
+  pc=new RTCPeerConnection(ICE);
+  pc.onicecandidate=function(e){if(e.candidate)sig({t:'ice',c:e.candidate})};
+  pc.onnegotiationneeded=function(){
+    making=true;
+    pc.setLocalDescription().then(function(){return sig({t:'desc',d:pc.localDescription})}).catch(function(){}).then(function(){making=false});
+  };
+  pc.ondatachannel=function(e){bindDc(e.channel)};
+  pc.ontrack=function(e){
+    var rv=$('rv');rv.srcObject=e.streams[0];rv.muted=false;
     var pl=rv.play();if(pl&&pl.catch)pl.catch(function(){});
     clearTimeout(ringTO);
-    if(fpBusy)return;fpBusy=true;
-    $('cstat').textContent='Verifying security...';
-    vTO=setTimeout(function(){
-      if(!vok){stopCall();alert('Security check mudiyala. Call cut pannitten.')}
-    },20000);
-    sendFp(c);
-  });
-  c.on('close',stopCall);
-  c.on('error',stopCall);
-  ringTO=setTimeout(function(){
-    if(!ct){stopCall();alert('Call connect aagala. Friend answer pannala illa network issue.')}
-  },40000);
+    if(!ct){secs=0;$('cstat').textContent='00:00';ct=setInterval(function(){secs++;$('cstat').textContent=fmt(secs)},1000)}
+  };
+  pc.oniceconnectionstatechange=function(){
+    var st=pc.iceConnectionState;
+    if(st==='failed'){try{pc.restartIce()}catch(x){}}
+    if(st==='disconnected'){setTimeout(function(){if(pc&&pc.iceConnectionState==='disconnected'){try{pc.restartIce()}catch(x){}}},4000)}
+  };
 }
-function sendFp(c){
-  (function t(){
-    if(!call||call!==c)return;
-    try{
-      var pc=c.peerConnection;
-      if(pc.localDescription&&pc.localDescription.sdp&&pc.remoteDescription&&pc.remoteDescription.sdp){
-        myRf=fpOf(pc.remoteDescription.sdp);
-        send({t:'fp',f:fpOf(pc.localDescription.sdp)});
-        checkFp();return;
-      }
-    }catch(e){}
-    setTimeout(t,250);
-  })();
-}
-function fpOf(sdp){
-  var m=sdp.match(/a=fingerprint:\S+ \S+/g)||[],u=[];
-  m.forEach(function(x){if(u.indexOf(x)<0)u.push(x)});
-  return u.sort().join('|');
-}
-function checkFp(){
-  if(vok||!call||!myRf||!peerFp)return;
-  if(peerFp===myRf){
-    vok=true;clearTimeout(vTO);
-    if(ls)ls.getTracks().forEach(function(t){t.enabled=true});
-    $('rv').muted=false;
-    $('rv').style.visibility=cv?'visible':'hidden';
-    $('cname').textContent='Friend 🔒 Verified';
-    if(!ct){
-      secs=0;$('cstat').textContent='00:00';
-      ct=setInterval(function(){secs++;$('cstat').textContent=fmt(secs)},1000);
+function onSig(m){
+  return decrypt(m).then(function(t){opened=true;return JSON.parse(t)},function(){
+    if(!isHost&&!opened){clearTimeout(jt);closeAll();key=null;$('err2').textContent='Wrong passcode'}
+    return null;
+  }).then(function(o){
+    if(!o||!pc)return;
+    if(o.t==='desc'){
+      var d=o.d,coll=d.type==='offer'&&(making||pc.signalingState!=='stable');
+      if(!polite&&coll)return;
+      return pc.setRemoteDescription(d).then(function(){
+        var q=pendIce;pendIce=[];q.forEach(function(c){pc.addIceCandidate(c).catch(function(){})});
+        if(d.type==='offer')return pc.setLocalDescription().then(function(){return sig({t:'desc',d:pc.localDescription})});
+      }).catch(function(){});
     }
-  }else{
-    send({t:'fpbad'});stopCall();
-    alert('⚠️ SECURITY WARNING: Call naduvula yaaro intercept panna try pannirukkaanga. Call cut pannitten.');
-  }
-}
-function startCall(v){
-  if(call||pending||!link())return;
-  media(v).then(function(s){
-    ls=s;$('cstat').textContent='Calling...';
-    showCall(peer.call(link().peer,s,{metadata:{v:v}}),v);
-    $('cstat').textContent='Calling...';
-  }).catch(function(){alert('Camera / mic permission kudu (Allow pannu)')});
-}
-function bindCall(){
-  peer.on('call',function(c){
-    var l=link();
-    if(!l||c.peer!==l.peer||call||pending){c.close();return}
-    var v=!!(c.metadata&&c.metadata.v);
-    pending=c;
-    $('inmsg').textContent='Friend '+(v?'video':'voice')+' call...';
-    $('incoming').classList.remove('hide');
-    c.on('close',function(){if(pending===c){pending=null;$('incoming').classList.add('hide')}});
-    $('acc').onclick=function(){
-      $('incoming').classList.add('hide');pending=null;
-      media(v).then(function(s){ls=s;showCall(c,v);c.answer(s)}).catch(function(){c.close();alert('Camera / mic permission kudu (Allow pannu)')});
-    };
-    $('decl').onclick=function(){pending=null;$('incoming').classList.add('hide');c.close()};
+    if(o.t==='ice'){
+      if(pc.remoteDescription&&pc.remoteDescription.type)pc.addIceCandidate(o.c).catch(function(){});
+      else pendIce.push(o.c);
+    }
   });
 }
-var HB_LIMIT=300000,lastSeen=0,lastTick=0,hbT=null,endMsg=null;
+function bindDc(ch){
+  dc=ch;
+  ch.onopen=function(){
+    if(joined)return;joined=true;clearTimeout(jt);
+    startHB();
+    $('vid').classList.remove('hide');$('voc').classList.remove('hide');$('linkwrap').classList.add('hide');
+    if(isHost){$('status').textContent='Friend joined ✅'}else{startChat()}
+  };
+  ch.onmessage=function(e){
+    if(e.data==='p'){lastSeen=Date.now();return}
+    decrypt(e.data).then(function(t){onMsg(JSON.parse(t))}).catch(function(){});
+  };
+}
+function send(o){
+  if(!dc||dc.readyState!=='open'||!key)return;
+  encrypt(JSON.stringify(o)).then(function(m){try{dc.send(m)}catch(e){}});
+}
+
+/* ---- chat helpers ---- */
+function addMsg(t,me){
+  var d=document.createElement('div');d.className='b '+(me?'me':'them');d.textContent=t;
+  $('msgs').appendChild(d);$('msgs').scrollTop=$('msgs').scrollHeight;
+}
+function startChat(){
+  encrypt(JSON.stringify({t:'end'})).then(function(m){endMsg=m});
+  show('chat');
+  $('status').textContent=isHost?'Waiting for friend...':'Connected ✅';
+}
+function finish(m){
+  if(over)return;over=true;
+  stopCall(false);clearInterval(hbT);clearTimeout(hideT);wipeRoom();closeAll();
+  $('msgs').innerHTML='';$('msg').value='';$('linkbox').textContent='';
+  $('endmsg').textContent=m;key=null;endMsg=null;
+  try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+  show('ended');
+}
+function onMsg(o){
+  if(o.t==='msg')addMsg(o.x,false);
+  else if(o.t==='end')finish('Other person ended the chat.');
+  else if(o.t==='call'){
+    if(inCall||pendingV!==null){send({t:'decline'});return}
+    pendingV=!!o.v;$('inmsg').textContent='Friend '+(o.v?'video':'voice')+' call...';$('incoming').classList.remove('hide');
+  }
+  else if(o.t==='accept'){
+    if(inCall&&!ls)media(callV).then(function(s){ls=s;$('lv').srcObject=s;addTracks(s)}).catch(function(){stopCall(true);alert('Camera / mic permission kudu (Allow pannu)')});
+  }
+  else if(o.t==='decline'){stopCall(false);alert('Friend call-a decline pannaanga.')}
+  else if(o.t==='hang'){stopCall(false)}
+}
+
+/* ---- heartbeat / away ---- */
 function startHB(){
   lastSeen=Date.now();lastTick=lastSeen;clearInterval(hbT);
   hbT=setInterval(function(){
     var now=Date.now();
     if(now-lastTick>6000){lastSeen=now}
     lastTick=now;
-    var l=link();
-    if(l){try{l.send({t:'p'})}catch(e){}}
+    if(dc&&dc.readyState==='open'){try{dc.send('p')}catch(e){}}
     if(now-lastSeen>HB_LIMIT){finish('Other person away for 5 minutes. Chat ended.');return}
-    if(!call)$('status').textContent=(now-lastSeen>12000)?'Friend away... ⏳':(isHost?'Friend joined ✅':'Connected ✅');
+    if(!inCall)$('status').textContent=(now-lastSeen>12000)?'Friend away... ⏳':(isHost?'Friend joined ✅':'Connected ✅');
   },3000);
 }
-var AWAY_LIMIT=300000,hideT=null,hiddenAt=0;
 document.addEventListener('visibilitychange',function(){
-  if(over||!key)return;
+  if(over||!joined)return;
   if(document.hidden){
     hiddenAt=Date.now();clearTimeout(hideT);
     hideT=setTimeout(function(){finish('You were away for 5 minutes. Chat ended.')},AWAY_LIMIT);
@@ -282,136 +305,55 @@ document.addEventListener('visibilitychange',function(){
     hiddenAt=0;lastSeen=Date.now();
   }
 });
-function bye(){
+window.addEventListener('beforeunload',function(){
   if(over)return;
-  var l=link();
-  if(l&&endMsg){try{l.send({t:'m',m:endMsg})}catch(e){}}
-  try{peer.destroy()}catch(e){}
-}
-window.addEventListener('beforeunload',bye);
-function link(){return isHost?guest:conn}
-function addMsg(t,me){
-  var d=document.createElement('div');d.className='b '+(me?'me':'them');d.textContent=t;
-  $('msgs').appendChild(d);$('msgs').scrollTop=$('msgs').scrollHeight;
-}
-function finish(m){
-  if(over)return;over=true;stopCall();clearInterval(hbT);endMsg=null;
-  try{peer.destroy()}catch(e){}
-  $('msgs').innerHTML='';$('msg').value='';$('linkbox').textContent='';
-  $('endmsg').textContent=m;key=null;guest=null;conn=null;
-  try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
-  show('ended');
-}
-function onMsg(o){
-  if(o.t==='msg')addMsg(o.x,false);
-  else if(o.t==='end')finish('Other person ended the chat.');
-  else if(o.t==='fp'){peerFp=o.f;checkFp()}
-  else if(o.t==='fpbad'){stopCall();alert('⚠️ SECURITY WARNING: Friend side-la security check fail aachu. Call cut aachu.')}
-}
-function send(o){
-  var l=link();if(!l||!key)return;
-  encrypt(JSON.stringify(o)).then(function(m){l.send({t:'m',m:m})});
-}
-function startChat(){
-  encrypt(JSON.stringify({t:'end'})).then(function(m){endMsg=m});
-  show('chat');
-  $('status').textContent=isHost?'Waiting for friend...':'Connected ✅';
-}
+  if(dc&&dc.readyState==='open'&&endMsg){try{dc.send(endMsg)}catch(e){}}
+  wipeRoom();
+});
 
-/* ---- CREATE (host) ---- */
-$('create').onclick=function(){
-  var a=$('p1').value,b=$('p2').value;
-  if(a.length<4){$('err1').textContent='Passcode minimum 4 characters';return}
-  if(a!==b){$('err1').textContent='Passcode match aagala';return}
-  isHost=true;roomId=rid();
-  derive(a,roomId).then(function(k){
-    key=k;
-    peer=new Peer(roomId,ICE);bindCall();
-    peer.on('open',function(){
-      var url=location.href.split('#')[0]+'#'+roomId;
-      $('linkbox').textContent=url;
-      startChat();
-    });
-    peer.on('error',function(e){if(over)return;if(e&&e.type==='unavailable-id'){finish('Connection error. Try again.')}else{try{peer.reconnect()}catch(x){}}});
-    peer.on('disconnected',function(){if(!over){try{peer.reconnect()}catch(x){}}});
-    peer.on('connection',function(c){
-      c.on('open',function(){
-        if(guest&&guest.open){c.send({t:'full'});setTimeout(function(){c.close()},400)}
-      });
-      c.on('data',function(d){
-        if(c===guest){
-          if(d.t==='p'){lastSeen=Date.now();return}
-          decrypt(d.m).then(function(t){onMsg(JSON.parse(t))}).catch(function(){});
-          return;
-        }
-        if((guest&&guest.open)||d.t!=='join'||tries>=5)return;
-        decrypt(d.m).then(function(t){
-          if(t!=='hello')throw 0;
-          guest=c;return encrypt('ok');
-        }).then(function(m){
-          c.send({t:'ok',m:m});lastSeen=Date.now();if(!hbT)startHB();
-          $('status').textContent='Friend joined ✅';$('vid').classList.remove('hide');$('voc').classList.remove('hide');
-          $('linkwrap').classList.add('hide');
-        }).catch(function(){
-          tries++;c.send({t:'bad'});setTimeout(function(){c.close()},400);
-        });
-      });
-      c.on('close',function(){});
-    });
+/* ---- calls ---- */
+function fmt(n){var m=Math.floor(n/60),s=n%60;return (m<10?'0':'')+m+':'+(s<10?'0':'')+s}
+function media(v){
+  return navigator.mediaDevices.getUserMedia({
+    audio:{echoCancellation:true,noiseSuppression:true},
+    video:v?{facingMode:facing,width:{ideal:640},height:{ideal:480}}:false
   });
+}
+function addTracks(s){s.getTracks().forEach(function(t){pc.addTrack(t,s)})}
+function showCallUI(v,txt){
+  $('lv').style.display=v?'block':'none';$('lv').style.transform='scaleX(-1)';
+  $('rv').style.visibility=v?'visible':'hidden';$('av').classList.toggle('hide',!!v);
+  $('cam').style.display=v?'':'none';$('flip').style.display=v?'':'none';
+  $('mute').textContent='🎤';$('mute').classList.remove('off');
+  $('cam').textContent='📷';$('cam').classList.remove('off');
+  $('cname').textContent='Friend 🔒';$('cstat').textContent=txt;
+  $('callui').classList.remove('hide');
+}
+function stopCall(notify){
+  if(notify&&inCall)send({t:'hang'});
+  inCall=false;pendingV=null;
+  clearInterval(ct);clearTimeout(ringTO);ct=null;secs=0;
+  if(ls){ls.getTracks().forEach(function(t){t.stop()});ls=null}
+  try{if(pc&&pc.signalingState!=='closed')pc.getSenders().forEach(function(s){pc.removeTrack(s)})}catch(e){}
+  $('rv').srcObject=null;$('lv').srcObject=null;
+  $('callui').classList.add('hide');$('incoming').classList.add('hide');
+}
+function startCall(v){
+  if(inCall||pendingV!==null||!dc||dc.readyState!=='open')return;
+  inCall=true;callV=v;showCallUI(v,'Calling...');
+  send({t:'call',v:v});
+  ringTO=setTimeout(function(){if(!ct){stopCall(true);alert('Friend answer pannala illa connect aagala.')}},40000);
+}
+$('acc').onclick=function(){
+  var v=pendingV;if(v===null)return;
+  $('incoming').classList.add('hide');pendingV=null;inCall=true;callV=v;showCallUI(v,'Connecting...');
+  media(v).then(function(s){ls=s;$('lv').srcObject=s;addTracks(s);send({t:'accept'})})
+  .catch(function(){send({t:'decline'});stopCall(false);alert('Camera / mic permission kudu (Allow pannu)')});
 };
-
-/* ---- JOIN (guest) ---- */
-function doJoin(){
-  var p=$('jp').value;
-  if(p.length<4){$('err2').textContent='Enter passcode';return}
-  $('err2').textContent='Connecting...';
-  derive(p,roomId).then(function(k){
-    key=k;
-    try{peer&&peer.destroy()}catch(e){}
-    peer=new Peer(undefined,ICE);bindCall();
-    peer.on('error',function(e){
-      if(over)return;
-      $('err2').textContent=(e&&e.type==='peer-unavailable')?'Link expired / chat ended':'Connection error, try again';
-    });
-    peer.on('disconnected',function(){if(!over){try{peer.reconnect()}catch(x){}}});
-    peer.on('open',function(){gconnect()});
-  });
-}
-function gconnect(){
-  var cn=peer.connect(roomId,{reliable:true});conn=cn;
-  cn.on('open',function(){encrypt('hello').then(function(m){cn.send({t:'join',m:m})})});
-  cn.on('data',function(d){
-    if(d.t==='p'){lastSeen=Date.now();return}
-    if(d.t==='bad'){if(!joined)$('err2').textContent='Wrong passcode';return}
-    if(d.t==='full'){if(!joined)$('err2').textContent='Chat full - rendu per mattum than';return}
-    if(d.t==='ok'){
-      decrypt(d.m).then(function(t){
-        if(t!=='ok')return;
-        if(joined){lastSeen=Date.now();return}
-        joined=true;isHost=false;startHB();
-        $('vid').classList.remove('hide');$('voc').classList.remove('hide');$('linkwrap').classList.add('hide');startChat();
-      });
-      return;
-    }
-    if(d.t==='m'){decrypt(d.m).then(function(t){onMsg(JSON.parse(t))}).catch(function(){})}
-  });
-  cn.on('close',function(){
-    if(!joined||over||conn!==cn)return;
-    setTimeout(function(){if(!over&&conn===cn&&!(cn.open)){if(peer.disconnected){try{peer.reconnect()}catch(x){}}gconnect()}},3000);
-  });
-}
-$('joinbtn').onclick=doJoin;
-
-/* ---- common buttons ---- */
-$('send').onclick=function(){
-  var t=$('msg').value.trim();if(!t)return;
-  addMsg(t,true);send({t:'msg',x:t});$('msg').value='';
-};
-$('msg').onkeydown=function(e){if(e.key==='Enter')$('send').onclick()};
+$('decl').onclick=function(){pendingV=null;$('incoming').classList.add('hide');send({t:'decline'})};
+$('hang').onclick=function(){stopCall(true)};
 $('vid').onclick=function(){startCall(true)};
 $('voc').onclick=function(){startCall(false)};
-$('hang').onclick=stopCall;
 $('mute').onclick=function(){
   if(!ls)return;var on=true;
   ls.getAudioTracks().forEach(function(t){t.enabled=!t.enabled;on=t.enabled});
@@ -423,20 +365,68 @@ $('cam').onclick=function(){
   $('cam').textContent=on?'📷':'🚫';$('cam').classList.toggle('off',!on);
 };
 $('flip').onclick=function(){
-  if(!ls||!call)return;
+  if(!ls||!pc)return;
   facing=(facing==='user')?'environment':'user';
   ls.getVideoTracks().forEach(function(t){t.stop();ls.removeTrack(t)});
   navigator.mediaDevices.getUserMedia({video:{facingMode:facing}}).then(function(ns){
     var nt=ns.getVideoTracks()[0];
-    var snd=call.peerConnection.getSenders().filter(function(x){return x.track===null||x.track.kind==='video'})[0];
+    var snd=pc.getSenders().filter(function(x){return x.track===null||x.track.kind==='video'})[0];
     if(snd)snd.replaceTrack(nt);
     ls.addTrack(nt);$('lv').srcObject=ls;
     $('lv').style.transform=(facing==='user')?'scaleX(-1)':'none';
   }).catch(function(){});
 };
+
+/* ---- CREATE (host) ---- */
+$('create').onclick=function(){
+  var a=$('p1').value,b=$('p2').value;
+  if(a.length<4){$('err1').textContent='Passcode minimum 4 characters';return}
+  if(a!==b){$('err1').textContent='Passcode match aagala';return}
+  isHost=true;polite=false;room=rid();joined=false;seen={};
+  $('create').disabled=true;$('err1').textContent='Creating chat...';
+  derive(a,room).then(function(k){
+    key=k;mkPc();bindDc(pc.createDataChannel('c'));listen('g',onSig);
+    return fetch(dbUrl('/created'),{method:'PUT',body:String(Date.now())});
+  }).then(function(r){
+    if(!r.ok)throw 0;
+    $('linkbox').textContent=location.href.split('#')[0]+'#'+room;
+    $('create').disabled=false;$('err1').textContent='';startChat();
+  }).catch(function(){fatal('Firebase connect aagala. Rules / database URL check pannu.')});
+};
+
+/* ---- JOIN (guest) ---- */
+function doJoin(){
+  var p=$('jp').value;
+  if(p.length<4){$('err2').textContent='Enter passcode';return}
+  $('err2').textContent='Connecting...';
+  closeAll();isHost=false;polite=true;joined=false;opened=false;seen={};
+  derive(p,room).then(function(k){
+    key=k;mkPc();listen('h',onSig);
+    clearTimeout(jt);
+    jt=setTimeout(function(){
+      if(!joined)fatal('Connect aagala. Link expire aagirukkalam, chat full (rendu per mattum), illa network issue.');
+    },30000);
+  });
+}
+$('joinbtn').onclick=doJoin;
+
+/* ---- common buttons ---- */
+$('send').onclick=function(){
+  var t=$('msg').value.trim();if(!t)return;
+  addMsg(t,true);send({t:'msg',x:t});$('msg').value='';
+};
+$('msg').onkeydown=function(e){if(e.key==='Enter')$('send').onclick()};
 $('copy').onclick=function(){
   var u=$('linkbox').textContent;
   if(navigator.clipboard){navigator.clipboard.writeText(u)}
   $('copy').textContent='Copied ✅';
 };
-$('e
+$('end').onclick=function(){
+  if(dc&&dc.readyState==='open'&&key){encrypt(JSON.stringify({t:'end'})).then(function(m){try{dc.send(m)}catch(e){}setTimeout(function(){finish('You ended the chat.')},300)})}
+  else finish('You ended the chat.');
+};
+
+var h=location.hash.replace('#','');
+if(h.length>5){room=h;show('join')}
+
+/* ---- screenshot / copy deterren
