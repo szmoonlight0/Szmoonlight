@@ -76,7 +76,7 @@ button.d{background:var(--err);color:var(--bg)}
   <div class="card">
     <div class="code" id="lnk"></div>
     <div class="row"><button id="cp">Copy link</button><button class="g" id="cc">Copy code only</button></div>
-    <p class="s" style="margin-top:12px">If the link does not copy, use Share → Copy link on this page, or give your friend the code above (the part after #) to type in “Join with a code”.</p>
+    <p class="s" style="margin-top:12px">If the link does not work, give your friend the code (the part after #) to type in “Join with a code”.</p>
     <p class="s" id="wst">Waiting for your friend…</p>
   </div>
 </div>
@@ -95,123 +95,123 @@ button.d{background:var(--err);color:var(--bg)}
 
 <script>
 (function(){
+var DB='https://szmoonlight01-default-rtdb.asia-southeast1.firebasedatabase.app';
 var $=function(s){return document.querySelector(s)};
 var enc=new TextEncoder(),dec=new TextDecoder();
-var key=null,room=null,rid='',ended=false,seen=false,t0=Date.now(),proof='',tok=0,cache={},timer=null,creator=false,bad=0;
+var key=null,rid='',me='',es=null,T={},active=false,ended=false,created=false,jt=null,seen={},q=Promise.resolve();
 function show(id){['home','join','wait','chat','over'].forEach(function(x){$('#'+x).hidden=(x!==id)})}
 function b64(u){var s='';for(var i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);return btoa(s)}
 function unb(s){return Uint8Array.from(atob(s),function(c){return c.charCodeAt(0)})}
 async function derive(p,id){var km=await crypto.subtle.importKey('raw',enc.encode(p),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt:enc.encode(id),iterations:150000,hash:'SHA-256'},km,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
 async function E(t){var iv=crypto.getRandomValues(new Uint8Array(12));var ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv:iv},key,enc.encode(t)));return b64(iv)+'.'+b64(ct)}
 async function D(s){try{if(!key||typeof s!=='string')return null;var a=s.split('.');return dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb(a[0])},key,unb(a[1])))}catch(e){return null}}
-function newId(){var a=crypto.getRandomValues(new Uint8Array(8));return 'c-'+Array.prototype.map.call(a,function(x){return ('0'+x.toString(16)).slice(-2)}).join('')}
-function cleanId(s){s=(s||'').trim().replace(/^.*#/,'').toLowerCase();return /^c-[0-9a-f]{16}$/.test(s)?s:''}
-
-function finish(msg){
-  if(ended)return;ended=true;clearTimeout(timer);
-  try{room&&room.leave()}catch(e){}
-  room=null;key=null;cache={};
-  $('#msgs').textContent='';$('#mi').value='';
-  try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
-  $('#om').textContent=msg;show('over');
+function rnd(p){var a=crypto.getRandomValues(new Uint8Array(8));return p+Array.prototype.map.call(a,function(x){return ('0'+x.toString(16)).slice(-2)}).join('')}
+function cleanId(s){s=(s||'').trim().replace(/^.*#/,'').toLowerCase();return /^sc[0-9a-f]{16}$/.test(s)?s:''}
+function u(p){return DB+'/chats/'+p+'.json'}
+async function api(m,p,body){var r=await fetch(u(p),{method:m,body:body===undefined?undefined:JSON.stringify(body)});if(!r.ok)throw new Error('db '+r.status);return r.json()}
+var TS={'.sv':'timestamp'};
+function addMsg(t,mine){var d=document.createElement('div');d.className='b '+(mine?'me':'th');d.textContent=t;var m=$('#msgs');m.appendChild(d);m.scrollTop=m.scrollHeight}
+function closeStream(){try{es&&es.close()}catch(e){}es=null}
+function finish(msg){if(ended)return;ended=true;clearTimeout(jt);closeStream();key=null;T={};seen={};$('#msgs').textContent='';$('#mi').value='';try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}$('#om').textContent=msg;show('over')}
+function abortJoin(msg,delMine){clearTimeout(jt);closeStream();if(delMine){fetch(u(rid+'/members/'+me),{method:'DELETE'}).catch(function(){})}key=null;T={};active=false;show('join');$('#e2').textContent=msg}
+function setPath(path,val){
+  if(path==='/'||path===''){T=(val&&typeof val==='object')?val:{};return}
+  var ks=path.split('/').filter(Boolean),o=T;
+  for(var i=0;i<ks.length-1;i++){if(typeof o[ks[i]]!=='object'||o[ks[i]]===null)o[ks[i]]={};o=o[ks[i]]}
+  var k=ks[ks.length-1];if(val===null)delete o[k];else o[k]=val;
 }
-function addMsg(t,me){var d=document.createElement('div');d.className='b '+(me?'me':'th');d.textContent=t;var m=$('#msgs');m.appendChild(d);m.scrollTop=m.scrollHeight}
-
-async function enter(id,pass,isCreator,errEl){
-  var r=null;
-  try{r=window.claude&&await claude.use('room')}catch(e){}
-  if(!r){errEl.textContent='Live chat is not available here. Open this page while signed in to Claude.';return false}
-  rid=id;creator=isCreator;ended=false;seen=false;bad=0;
-  key=await derive(pass,id);proof=await E('ok');
-  try{room=await r.join(id)}catch(e){errEl.textContent='Could not connect. Try again.';key=null;return false}
-  room.on('m',async function(m){if(m.sameTab||m.isMe)return;var t=await D(m.data&&m.data.c);if(t!==null)addMsg(t,false)});
-  room.on('end',async function(m){if(m.sameTab)return;var t=await D(m.data&&m.data.c);if(t==='end')finish('Your friend ended the chat. Everything was deleted.')});
-  room.onPeers(function(){evalPeers()});
-  await room.presence({t:t0,p:proof});
-  if(!isCreator){timer=setTimeout(function(){if(ended||seen)return;
-    var msg=bad>0?'Wrong passcode.':'Chat not found, or the creator already left.';
-    abortJoin(msg)},7000)}
-  return true;
-}
-function abortJoin(msg){
-  try{room&&room.leave()}catch(e){}
-  room=null;key=null;ended=false;clearTimeout(timer);
-  show('join');$('#e2').textContent=msg;
-}
-async function evalPeers(){
-  if(!room||ended)return;var my=++tok;
-  var ps=room.peers().filter(function(p){return p.kind==='viewer'});
-  var good=[];bad=0;
-  for(var i=0;i<ps.length;i++){var p=ps[i];
-    if(p.isMe&&p.sameTab){good.push({t:t0,peer:p.peer,me:true});continue}
-    if(p.isMe)continue;
-    var pr=p.presence&&p.presence.p;if(!pr)continue;
-    var ck=p.peer+pr;if(cache[ck]===undefined)cache[ck]=((await D(pr))==='ok');
-    if(cache[ck])good.push({t:+p.presence.t||0,peer:p.peer,me:false});else bad++;
+async function render(){
+  if(ended||!key)return;
+  if(!T.meta){finish(active?'Your friend left or ended the chat. Everything was deleted.':'Chat closed.');return}
+  var M=T.members||{};
+  var ids=Object.keys(M).filter(function(k){return typeof M[k]==='number'}).sort(function(a,b){return M[a]-M[b]||(a<b?-1:1)});
+  var idx=ids.indexOf(me);
+  if(idx>=2&&!active){abortJoin('This chat already has 2 people.',true);return}
+  if(!active&&idx>=0&&ids.length>=2){active=true;clearTimeout(jt);$('#st').textContent='Connected · 2 people';show('chat');$('#mi').focus()}
+  if(!active)return;
+  var G=T.msgs||{};
+  var ks=Object.keys(G).sort();
+  for(var i=0;i<ks.length;i++){
+    var k=ks[i];if(seen[k])continue;seen[k]=1;
+    var m=G[k];if(!m||m.f===me)continue;
+    var t=await D(m.c);if(t!==null)addMsg(t,false);
   }
-  if(my!==tok||ended)return;
-  good.sort(function(a,b){return a.t-b.t||(a.peer<b.peer?-1:1)});
-  var idx=good.findIndex(function(g){return g.me});
-  if(idx>=2){abortJoin('This chat already has 2 people.');return}
-  var partner=good.some(function(g){return !g.me&&good.indexOf(g)<2});
-  if(partner&&!seen){seen=true;clearTimeout(timer);$('#st').textContent='Connected · 2 people';show('chat');$('#mi').focus()}
-  else if(!partner&&seen){finish('Your friend left. Chat deleted.')}
+}
+function listen(){
+  es=new EventSource(u(rid));
+  es.addEventListener('put',function(e){try{var d=JSON.parse(e.data);setPath(d.path,d.data);q=q.then(render)}catch(x){}});
+  es.addEventListener('patch',function(e){try{var d=JSON.parse(e.data);var base=d.path==='/'?'':d.path;Object.keys(d.data||{}).forEach(function(k){setPath(base+'/'+k,d.data[k])});q=q.then(render)}catch(x){}});
+  es.onerror=function(){if(es&&es.readyState===2&&!ended)finish('Connection lost. Chat closed.')};
+}
+async function sweep(){
+  try{
+    var ks=await fetch(DB+'/chats.json?shallow=true').then(function(r){return r.json()});if(!ks)return;
+    var now=Date.now(),a=Object.keys(ks);
+    for(var i=0;i<a.length;i++){var c=await api('GET',a[i]+'/meta/c');if(typeof c==='number'&&now-c>6*3600000)api('DELETE',a[i])}
+  }catch(e){}
 }
 
 $('#create').onclick=async function(){
   var a=$('#p1').value,b=$('#p2').value,e=$('#e1');e.textContent='';
   if(a.length<4){e.textContent='Passcode must be at least 4 characters.';return}
   if(a!==b){e.textContent='Passcodes do not match.';return}
-  var id=newId();
-  var ok=await enter(id,a,true,e);if(!ok)return;
-  try{location.hash=id}catch(x){}
-  var link=''+location.href.split('#')[0]+'#'+id;
-  $('#lnk').textContent=link;$('#lnk').setAttribute('data-id',id);
+  ended=false;active=false;seen={};T={};rid=rnd('sc');me=rnd('u');
+  try{
+    key=await derive(a,rid);
+    await api('PUT',rid+'/meta',{v:await E('ok'),c:TS});
+    await api('PUT',rid+'/members/'+me,TS);
+  }catch(x){key=null;e.textContent='Database error. Check your Firebase rules.';return}
+  created=true;sweep();listen();
+  try{location.hash=rid}catch(x){}
+  $('#lnk').textContent=location.href.split('#')[0]+'#'+rid;$('#lnk').setAttribute('data-id',rid);
   show('wait');
 };
-function cp(txt,btn){
-  var done=function(){var o=btn.textContent;btn.textContent='Copied ✓';setTimeout(function(){btn.textContent=o},1500)};
-  try{navigator.clipboard.writeText(txt).then(done,function(){})}catch(e){}
-}
+function cp(txt,btn){var done=function(){var o=btn.textContent;btn.textContent='Copied ✓';setTimeout(function(){btn.textContent=o},1500)};try{navigator.clipboard.writeText(txt).then(done,function(){})}catch(e){}}
 $('#cp').onclick=function(){cp($('#lnk').textContent,this)};
 $('#cc').onclick=function(){cp($('#lnk').getAttribute('data-id'),this)};
 $('#jgo').onclick=function(){var id=cleanId($('#jc').value);if(!id){$('#jc').value='';$('#jc').placeholder='Invalid code, try again';return}rid=id;show('join')};
 $('#jenter').onclick=async function(){
   var e=$('#e2');e.textContent='';var p=$('#jp').value;if(!p){e.textContent='Enter the passcode.';return}
-  await enter(rid,p,false,e);
+  ended=false;active=false;seen={};T={};me=rnd('u');
+  try{
+    key=await derive(p,rid);
+    var meta=await api('GET',rid+'/meta');
+    if(!meta){key=null;e.textContent='Chat not found, or it was already closed.';return}
+    if((await D(meta.v))!=='ok'){key=null;e.textContent='Wrong passcode.';return}
+    await api('PUT',rid+'/members/'+me,TS);
+  }catch(x){key=null;e.textContent='Connection problem. Try again.';return}
+  listen();
+  jt=setTimeout(function(){if(!active)abortJoin('Could not connect. Try again.',true)},12000);
 };
 $('#form').onsubmit=async function(ev){
-  ev.preventDefault();var t=$('#mi').value.trim();if(!t||!room||ended)return;
-  if(enc.encode(t).length>2000){$('#st').textContent='Message too long';return}
-  if(!room.connected()){$('#st').textContent='Reconnecting…';return}
+  ev.preventDefault();var t=$('#mi').value.trim();if(!t||!active||ended)return;
+  if(enc.encode(t).length>3000){$('#st').textContent='Message too long';return}
   $('#mi').value='';addMsg(t,true);
-  try{await room.emit('m',{c:await E(t)})}catch(e){$('#st').textContent='Message not sent'}
+  try{await api('POST',rid+'/msgs',{f:me,c:await E(t),t:TS})}catch(x){$('#st').textContent='Message not sent'}
 };
 $('#end').onclick=async function(){
-  try{if(room)await room.emit('end',{c:await E('end')})}catch(e){}
+  try{await api('DELETE',rid)}catch(x){}
   finish('You ended the chat. Everything was deleted.');
 };
 $('#again').onclick=function(){location.href=location.pathname+location.search;location.reload()};
+window.addEventListener('pagehide',function(){if(!ended&&rid&&(created||active)){try{fetch(u(rid),{method:'DELETE',keepalive:true})}catch(e){}}});
 
-// Deep link: #c-xxxxxxxxxxxxxxxx opens the passcode screen
 var h=cleanId(location.hash);
 if(h){rid=h;show('join')}else show('home');
 
-// Best-effort capture deterrents (browsers cannot fully block screenshots)
 function shield(){if(!$('#chat').hidden)document.body.classList.add('blur')}
 function unshield(){document.body.classList.remove('blur')}
 window.addEventListener('blur',shield);window.addEventListener('focus',unshield);
 document.addEventListener('visibilitychange',function(){document.hidden?shield():unshield()});
-['pointerdown','touchstart','keydown'].forEach(function(n){document.addEventListener(n,function(e){if(!(e.key==='PrintScreen'))unshield()},true)});
+['pointerdown','touchstart'].forEach(function(n){document.addEventListener(n,unshield,true)});
 document.addEventListener('keydown',function(e){
   var k=(e.key||'').toLowerCase();
   if(k==='printscreen'||(e.metaKey&&e.shiftKey)||(e.ctrlKey&&k==='p')||(e.ctrlKey&&e.shiftKey&&k==='s')){shield();try{navigator.clipboard.writeText(' ')}catch(x){}}
 });
 document.addEventListener('keyup',function(e){if(e.key==='PrintScreen'){shield();try{navigator.clipboard.writeText(' ')}catch(x){}}});
 document.addEventListener('contextmenu',function(e){e.preventDefault()});
-['copy','cut','dragstart','selectstart'].forEach(function(n){document.addEventListener(n,function(e){var t=e.target;if(t&&t.closest&&(t.closest('#msgs')||t.closest('#chat'))&&!(t.tagName==='INPUT'))e.preventDefault()})});
+['copy','cut','dragstart','selectstart'].forEach(function(n){document.addEventListener(n,function(e){var t=e.target;if(t&&t.closest&&t.closest('#chat')&&t.tagName!=='INPUT')e.preventDefault()})});
 })();
 </script>
 </body>
-      </html>
-
+</html>
