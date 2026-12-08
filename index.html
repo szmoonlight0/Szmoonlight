@@ -32,6 +32,7 @@ button.d{background:var(--err);color:var(--bg)}
 #st{font-size:14px;color:var(--mut)}
 #msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px}
 .b{max-width:80%;padding:9px 12px;border-radius:16px;white-space:pre-wrap;word-break:break-word}
+.tm{display:block;font-size:11px;opacity:.65;text-align:right;margin-top:2px;white-space:nowrap}
 .b.me{align-self:flex-end;background:var(--me);color:var(--meink);border-bottom-right-radius:4px}
 .b.th{align-self:flex-start;background:var(--them);border-bottom-left-radius:4px}
 #form{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--line)}
@@ -40,6 +41,7 @@ button.d{background:var(--err);color:var(--bg)}
 [hidden]{display:none!important}
 @media print{body{display:none!important}}
 </style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.js"></script>
 </head>
 <body>
 
@@ -95,10 +97,15 @@ button.d{background:var(--err);color:var(--bg)}
 
 <script>
 (function(){
-var DB='https://szmoonlight01-default-rtdb.asia-southeast1.firebasedatabase.app';
+var SB_URL='https://osefwdaipqcrebtdtzlb.supabase.co';
+var SB_KEY='PASTE_YOUR_PUBLISHABLE_KEY_HERE';
+
 var $=function(s){return document.querySelector(s)};
 var enc=new TextEncoder(),dec=new TextDecoder();
-var key=null,rid='',me='',es=null,T={},active=false,ended=false,created=false,jt=null,seen={},q=Promise.resolve();
+var key=null,rid='',me='',ch=null,active=false,ended=false,created=false,jt=null,seen={};
+var sb=null,friendOn=false,lastSeen=null,poll=null;
+try{sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}})}catch(e){}
+
 function show(id){['home','join','wait','chat','over'].forEach(function(x){$('#'+x).hidden=(x!==id)})}
 function b64(u){var s='';for(var i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);return btoa(s)}
 function unb(s){return Uint8Array.from(atob(s),function(c){return c.charCodeAt(0)})}
@@ -107,61 +114,67 @@ async function E(t){var iv=crypto.getRandomValues(new Uint8Array(12));var ct=new
 async function D(s){try{if(!key||typeof s!=='string')return null;var a=s.split('.');return dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb(a[0])},key,unb(a[1])))}catch(e){return null}}
 function rnd(p){var a=crypto.getRandomValues(new Uint8Array(8));return p+Array.prototype.map.call(a,function(x){return ('0'+x.toString(16)).slice(-2)}).join('')}
 function cleanId(s){s=(s||'').trim().replace(/^.*#/,'').toLowerCase();return /^sc[0-9a-f]{16}$/.test(s)?s:''}
-function u(p){return DB+'/chats/'+p+'.json'}
-async function api(m,p,body){var r=await fetch(u(p),{method:m,body:body===undefined?undefined:JSON.stringify(body)});if(!r.ok)throw new Error('db '+r.status);return r.json()}
-var TS={'.sv':'timestamp'};
-function addMsg(t,mine){var d=document.createElement('div');d.className='b '+(mine?'me':'th');d.textContent=t;var m=$('#msgs');m.appendChild(d);m.scrollTop=m.scrollHeight}
-function closeStream(){try{es&&es.close()}catch(e){}es=null}
-function finish(msg){if(ended)return;ended=true;clearTimeout(jt);closeStream();key=null;T={};seen={};$('#msgs').textContent='';$('#mi').value='';try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}$('#om').textContent=msg;show('over')}
-function abortJoin(msg,delMine){clearTimeout(jt);closeStream();if(delMine){fetch(u(rid+'/members/'+me),{method:'DELETE'}).catch(function(){})}key=null;T={};active=false;show('join');$('#e2').textContent=msg}
-function setPath(path,val){
-  if(path==='/'||path===''){T=(val&&typeof val==='object')?val:{};return}
-  var ks=path.split('/').filter(Boolean),o=T;
-  for(var i=0;i<ks.length-1;i++){if(typeof o[ks[i]]!=='object'||o[ks[i]]===null)o[ks[i]]={};o=o[ks[i]]}
-  var k=ks[ks.length-1];if(val===null)delete o[k];else o[k]=val;
+function hm(x){try{return new Date(x).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}catch(e){return ''}}
+function setSt(on){$('#st').textContent=on?'🟢 Online':'⚪ Offline'+(lastSeen?' · last seen '+hm(lastSeen):'')}
+function addMsg(t,mine,time){var d=document.createElement('div');d.className='b '+(mine?'me':'th');d.textContent=t;var tm=document.createElement('span');tm.className='tm';tm.textContent=hm(time||new Date());d.appendChild(tm);var m=$('#msgs');m.appendChild(d);m.scrollTop=m.scrollHeight}
+function closeChannel(){try{if(ch&&sb)sb.removeChannel(ch)}catch(e){}ch=null}
+function delChat(){try{return sb.from('chats').delete().eq('id',rid).then(function(){},function(){})}catch(e){}}
+function finish(msg){if(ended)return;ended=true;clearTimeout(jt);clearInterval(poll);friendOn=false;lastSeen=null;closeChannel();key=null;seen={};$('#msgs').textContent='';$('#mi').value='';try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}$('#om').textContent=msg;show('over')}
+function abortJoin(msg,delMine){clearTimeout(jt);closeChannel();if(delMine){try{sb.from('members').delete().eq('id',me).then(function(){},function(){})}catch(e){}}key=null;active=false;show('join');$('#e2').textContent=msg}
+
+async function catchUp(){
+  try{
+    var r=await sb.from('msgs').select('id,sender,c,created_at').eq('chat_id',rid).order('id',{ascending:true});
+    if(r.error||!r.data)return;
+    for(var i=0;i<r.data.length;i++){
+      var m=r.data[i];if(seen[m.id])continue;seen[m.id]=1;
+      if(m.sender===me||!key)continue;
+      var t=await D(m.c);if(t!==null&&active)addMsg(t,false,m.created_at);
+    }
+  }catch(e){}
 }
-async function render(){
-  if(ended||!key)return;
-  if(!T.meta){finish(active?'Your friend left or ended the chat. Everything was deleted.':'Chat closed.');return}
-  var M=T.members||{};
-  var ids=Object.keys(M).filter(function(k){return typeof M[k]==='number'}).sort(function(a,b){return M[a]-M[b]||(a<b?-1:1)});
-  var idx=ids.indexOf(me);
-  if(idx>=2&&!active){abortJoin('This chat already has 2 people.',true);return}
-  if(!active&&idx>=0&&ids.length>=2){active=true;clearTimeout(jt);$('#st').textContent='Connected · 2 people';show('chat');$('#mi').focus()}
-  if(!active)return;
-  var G=T.msgs||{};
-  var ks=Object.keys(G).sort();
-  for(var i=0;i<ks.length;i++){
-    var k=ks[i];if(seen[k])continue;seen[k]=1;
-    var m=G[k];if(!m||m.f===me)continue;
-    var t=await D(m.c);if(t!==null)addMsg(t,false);
+function onSync(){
+  if(ended||!ch)return;
+  var n=Object.keys(ch.presenceState()).length;
+  if(!active){
+    if(n>=2){active=true;friendOn=true;clearTimeout(jt);setSt(true);show('chat');$('#mi').focus();catchUp();
+      poll=setInterval(async function(){if(friendOn||ended)return;try{var r=await sb.from('chats').select('id').eq('id',rid).maybeSingle();if(!r.error&&!r.data)finish('Your friend closed the chat. Everything was deleted.')}catch(e){}},15000)}
+    return;
   }
+  if(n>=2){if(!friendOn)catchUp();friendOn=true;setSt(true)}
+  else{if(friendOn)lastSeen=new Date();friendOn=false;setSt(false)}
 }
-function listen(){
-  es=new EventSource(u(rid));
-  es.addEventListener('put',function(e){try{var d=JSON.parse(e.data);setPath(d.path,d.data);q=q.then(render)}catch(x){}});
-  es.addEventListener('patch',function(e){try{var d=JSON.parse(e.data);var base=d.path==='/'?'':d.path;Object.keys(d.data||{}).forEach(function(k){setPath(base+'/'+k,d.data[k])});q=q.then(render)}catch(x){}});
-  es.onerror=function(){if(es&&es.readyState===2&&!ended)finish('Connection lost. Chat closed.')};
+async function onMsg(p){
+  var m=p&&p.new;if(!m||ended||!key||m.sender===me||seen[m.id])return;
+  seen[m.id]=1;
+  var t=await D(m.c);if(t!==null&&active)addMsg(t,false,m.created_at);
+}
+function openChannel(onFail){
+  ch=sb.channel('room-'+rid,{config:{presence:{key:me}}});
+  ch.on('presence',{event:'sync'},onSync)
+    .on('broadcast',{event:'end'},function(){if(!ended){delChat();finish('Your friend ended the chat. Everything was deleted.')}})
+    .on('postgres_changes',{event:'INSERT',schema:'public',table:'msgs',filter:'chat_id=eq.'+rid},onMsg)
+    .subscribe(function(status){
+      if(status==='SUBSCRIBED'){ch.track({u:me});if(active)catchUp()}
+      else if((status==='CHANNEL_ERROR'||status==='TIMED_OUT')&&!ended&&onFail){onFail()}
+    });
 }
 async function sweep(){
-  try{
-    var ks=await fetch(DB+'/chats.json?shallow=true').then(function(r){return r.json()});if(!ks)return;
-    var now=Date.now(),a=Object.keys(ks);
-    for(var i=0;i<a.length;i++){var c=await api('GET',a[i]+'/meta/c');if(typeof c==='number'&&now-c>6*3600000)api('DELETE',a[i])}
-  }catch(e){}
+  try{await sb.from('chats').delete().lt('created_at',new Date(Date.now()-6*3600000).toISOString())}catch(e){}
 }
 
 $('#create').onclick=async function(){
   var a=$('#p1').value,b=$('#p2').value,e=$('#e1');e.textContent='';
+  if(!sb||SB_KEY.indexOf('PASTE')===0){e.textContent='Add your Supabase publishable key in the file.';return}
   if(a.length<4){e.textContent='Passcode must be at least 4 characters.';return}
   if(a!==b){e.textContent='Passcodes do not match.';return}
-  ended=false;active=false;seen={};T={};rid=rnd('sc');me=rnd('u');
+  ended=false;active=false;seen={};rid=rnd('sc');me=rnd('u');
   try{
     key=await derive(a,rid);
-    await api('PUT',rid+'/meta',{v:await E('ok'),c:TS});
-    await api('PUT',rid+'/members/'+me,TS);
-  }catch(x){key=null;e.textContent='Database error. Check your Firebase rules.';return}
-  created=true;sweep();listen();
+    var r1=await sb.from('chats').insert({id:rid,v:await E('ok')});if(r1.error)throw r1.error;
+    var r2=await sb.from('members').insert({id:me,chat_id:rid});if(r2.error)throw r2.error;
+  }catch(x){key=null;e.textContent='Database error. Check tables and policies in Supabase.';return}
+  created=true;sweep();openChannel(function(){finish('Connection lost. Chat closed.')});
   try{location.hash=rid}catch(x){}
   $('#lnk').textContent=location.href.split('#')[0]+'#'+rid;$('#lnk').setAttribute('data-id',rid);
   show('wait');
@@ -172,29 +185,42 @@ $('#cc').onclick=function(){cp($('#lnk').getAttribute('data-id'),this)};
 $('#jgo').onclick=function(){var id=cleanId($('#jc').value);if(!id){$('#jc').value='';$('#jc').placeholder='Invalid code, try again';return}rid=id;show('join')};
 $('#jenter').onclick=async function(){
   var e=$('#e2');e.textContent='';var p=$('#jp').value;if(!p){e.textContent='Enter the passcode.';return}
-  ended=false;active=false;seen={};T={};me=rnd('u');
+  if(!sb||SB_KEY.indexOf('PASTE')===0){e.textContent='Add your Supabase publishable key in the file.';return}
+  ended=false;active=false;seen={};me=rnd('u');
   try{
     key=await derive(p,rid);
-    var meta=await api('GET',rid+'/meta');
-    if(!meta){key=null;e.textContent='Chat not found, or it was already closed.';return}
-    if((await D(meta.v))!=='ok'){key=null;e.textContent='Wrong passcode.';return}
-    await api('PUT',rid+'/members/'+me,TS);
+    var r=await sb.from('chats').select('v').eq('id',rid).maybeSingle();
+    if(r.error)throw r.error;
+    if(!r.data){key=null;e.textContent='Chat not found, or it was already closed.';return}
+    if((await D(r.data.v))!=='ok'){key=null;e.textContent='Wrong passcode.';return}
+    var m1=await sb.from('members').select('id').eq('chat_id',rid);if(m1.error)throw m1.error;
+    if(m1.data.length>=2){key=null;e.textContent='This chat already has 2 people.';return}
+    var ins=await sb.from('members').insert({id:me,chat_id:rid});if(ins.error)throw ins.error;
+    var m2=await sb.from('members').select('id,joined_at').eq('chat_id',rid).order('joined_at',{ascending:true}).order('id',{ascending:true});
+    if(m2.error)throw m2.error;
+    var idx=m2.data.map(function(x){return x.id}).indexOf(me);
+    if(idx>=2){abortJoin('This chat already has 2 people.',true);return}
   }catch(x){key=null;e.textContent='Connection problem. Try again.';return}
-  listen();
+  openChannel(function(){abortJoin('Could not connect. Try again.',true)});
   jt=setTimeout(function(){if(!active)abortJoin('Could not connect. Try again.',true)},12000);
 };
 $('#form').onsubmit=async function(ev){
   ev.preventDefault();var t=$('#mi').value.trim();if(!t||!active||ended)return;
   if(enc.encode(t).length>3000){$('#st').textContent='Message too long';return}
   $('#mi').value='';addMsg(t,true);
-  try{await api('POST',rid+'/msgs',{f:me,c:await E(t),t:TS})}catch(x){$('#st').textContent='Message not sent'}
+  try{var r=await sb.from('msgs').insert({chat_id:rid,sender:me,c:await E(t)});if(r.error)throw r.error}catch(x){$('#st').textContent='Message not sent'}
 };
 $('#end').onclick=async function(){
-  try{await api('DELETE',rid)}catch(x){}
+  try{if(ch)await ch.send({type:'broadcast',event:'end',payload:{}})}catch(x){}
+  try{await delChat()}catch(x){}
   finish('You ended the chat. Everything was deleted.');
 };
 $('#again').onclick=function(){location.href=location.pathname+location.search;location.reload()};
-window.addEventListener('pagehide',function(){if(!ended&&rid&&(created||active)){try{fetch(u(rid),{method:'DELETE',keepalive:true})}catch(e){}}});
+window.addEventListener('pagehide',function(){
+  if(!ended&&rid&&(created||active)){
+    try{fetch(SB_URL+'/rest/v1/chats?id=eq.'+rid,{method:'DELETE',keepalive:true,headers:{apikey:SB_KEY,Authorization:'Bearer '+SB_KEY}})}catch(e){}
+  }
+});
 
 var h=cleanId(location.hash);
 if(h){rid=h;show('join')}else show('home');
@@ -214,4 +240,5 @@ document.addEventListener('contextmenu',function(e){e.preventDefault()});
 })();
 </script>
 </body>
-</html>
+  </html>
+  
