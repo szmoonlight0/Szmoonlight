@@ -47,7 +47,7 @@ button.d{background:var(--err);color:var(--bg)}
 
 <div id="home" class="wrap">
   <h1>🔒 Secret Chat</h1>
-  <p class="s">Only 2 people. Nothing is saved. Close the tab and the chat is gone.</p>
+  <p class="s">Only 2 people. The chat stays until someone taps “End chat”.</p>
   <div class="card">
     <h2>Start a new chat</h2>
     <input id="p1" type="password" placeholder="Enter passcode" autocomplete="off">
@@ -133,14 +133,30 @@ async function catchUp(){
     }
   }catch(e){}
 }
+function activate(online){
+  if(active||ended)return;
+  active=true;friendOn=!!online;clearTimeout(jt);setSt(friendOn);show('chat');try{$('#mi').focus()}catch(e){}catch_();
+}
+function catch_(){catchUp()}
+function startPoll(){
+  clearInterval(poll);
+  poll=setInterval(async function(){
+    if(ended)return;
+    try{
+      var r=await sb.from('chats').select('id').eq('id',rid).maybeSingle();
+      if(r.error)return;
+      if(!r.data){finish('This chat was ended. Everything was deleted.');return}
+      if(!active){
+        var m=await sb.from('members').select('id').eq('chat_id',rid);
+        if(!m.error&&m.data&&m.data.length>=2)activate(false);
+      }else{catchUp()}
+    }catch(e){}
+  },8000);
+}
 function onSync(){
   if(ended||!ch)return;
   var n=Object.keys(ch.presenceState()).length;
-  if(!active){
-    if(n>=2){active=true;friendOn=true;clearTimeout(jt);setSt(true);show('chat');$('#mi').focus();catchUp();
-      poll=setInterval(async function(){if(friendOn||ended)return;try{var r=await sb.from('chats').select('id').eq('id',rid).maybeSingle();if(!r.error&&!r.data)finish('Your friend closed the chat. Everything was deleted.')}catch(e){}},15000)}
-    return;
-  }
+  if(!active){if(n>=2)activate(true);return}
   if(n>=2){if(!friendOn)catchUp();friendOn=true;setSt(true)}
   else{if(friendOn)lastSeen=new Date();friendOn=false;setSt(false)}
 }
@@ -149,18 +165,19 @@ async function onMsg(p){
   seen[m.id]=1;
   var t=await D(m.c);if(t!==null&&active)addMsg(t,false,m.created_at);
 }
-function openChannel(onFail){
+function openChannel(){
   ch=sb.channel('room-'+rid,{config:{presence:{key:me}}});
   ch.on('presence',{event:'sync'},onSync)
     .on('broadcast',{event:'end'},function(){if(!ended){delChat();finish('Your friend ended the chat. Everything was deleted.')}})
     .on('postgres_changes',{event:'INSERT',schema:'public',table:'msgs',filter:'chat_id=eq.'+rid},onMsg)
+    .on('postgres_changes',{event:'INSERT',schema:'public',table:'members',filter:'chat_id=eq.'+rid},function(){if(!active)activate(false)})
     .subscribe(function(status){
-      if(status==='SUBSCRIBED'){ch.track({u:me});if(active)catchUp()}
-      else if((status==='CHANNEL_ERROR'||status==='TIMED_OUT')&&!ended&&onFail){onFail()}
+      if(status==='SUBSCRIBED'){try{ch.track({u:me})}catch(e){}if(active)catchUp()}
     });
+  startPoll();
 }
 async function sweep(){
-  try{await sb.from('chats').delete().lt('created_at',new Date(Date.now()-6*3600000).toISOString())}catch(e){}
+  try{await sb.from('chats').delete().lt('created_at',new Date(Date.now()-24*3600000).toISOString())}catch(e){}
 }
 
 $('#create').onclick=async function(){
@@ -174,7 +191,7 @@ $('#create').onclick=async function(){
     var r1=await sb.from('chats').insert({id:rid,v:await E('ok')});if(r1.error)throw r1.error;
     var r2=await sb.from('members').insert({id:me,chat_id:rid});if(r2.error)throw r2.error;
   }catch(x){key=null;e.textContent='Database error. Check tables and policies in Supabase.';return}
-  created=true;sweep();openChannel(function(){finish('Connection lost. Chat closed.')});
+  created=true;sweep();openChannel();
   try{location.hash=rid}catch(x){}
   $('#lnk').textContent=location.href.split('#')[0]+'#'+rid;$('#lnk').setAttribute('data-id',rid);
   show('wait');
@@ -201,8 +218,7 @@ $('#jenter').onclick=async function(){
     var idx=m2.data.map(function(x){return x.id}).indexOf(me);
     if(idx>=2){abortJoin('This chat already has 2 people.',true);return}
   }catch(x){key=null;e.textContent='Connection problem. Try again.';return}
-  openChannel(function(){abortJoin('Could not connect. Try again.',true)});
-  jt=setTimeout(function(){if(!active)abortJoin('Could not connect. Try again.',true)},12000);
+  openChannel();activate(false);
 };
 $('#form').onsubmit=async function(ev){
   ev.preventDefault();var t=$('#mi').value.trim();if(!t||!active||ended)return;
@@ -216,19 +232,13 @@ $('#end').onclick=async function(){
   finish('You ended the chat. Everything was deleted.');
 };
 $('#again').onclick=function(){location.href=location.pathname+location.search;location.reload()};
-window.addEventListener('pagehide',function(){
-  if(!ended&&rid&&(created||active)){
-    try{fetch(SB_URL+'/rest/v1/chats?id=eq.'+rid,{method:'DELETE',keepalive:true,headers:{apikey:SB_KEY,Authorization:'Bearer '+SB_KEY}})}catch(e){}
-  }
-});
-
 var h=cleanId(location.hash);
 if(h){rid=h;show('join')}else show('home');
 
 function shield(){if(!$('#chat').hidden)document.body.classList.add('blur')}
 function unshield(){document.body.classList.remove('blur')}
 window.addEventListener('blur',shield);window.addEventListener('focus',unshield);
-document.addEventListener('visibilitychange',function(){document.hidden?shield():unshield()});
+document.addEventListener('visibilitychange',function(){if(document.hidden){shield()}else{unshield();if(ch&&!ended){try{ch.track({u:me})}catch(e){}if(active)catchUp()}}});
 ['pointerdown','touchstart'].forEach(function(n){document.addEventListener(n,unshield,true)});
 document.addEventListener('keydown',function(e){
   var k=(e.key||'').toLowerCase();
