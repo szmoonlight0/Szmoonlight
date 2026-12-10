@@ -33,6 +33,24 @@ button.d{background:var(--err);color:var(--bg)}
 #msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px}
 .b{max-width:80%;padding:9px 12px;border-radius:16px;white-space:pre-wrap;word-break:break-word}
 .tm{display:block;font-size:11px;opacity:.65;text-align:right;margin-top:2px;white-space:nowrap}
+.ctop{position:relative;height:150px;max-width:200px;margin:0 auto -48px}
+.ctop svg{position:absolute;left:0;top:0;width:200px;height:150px;overflow:visible}
+.ctop .hd{z-index:0}.ctop .pw{z-index:2;pointer-events:none}
+.card.cc{position:relative;z-index:1;margin-bottom:0}
+.cbot{position:relative;z-index:2;height:40px;margin:-18px auto 10px;width:200px}
+.cbot svg{width:200px;height:40px;display:block}
+.pl,.pr{transform-box:fill-box;transform-origin:center;transition:transform .38s cubic-bezier(.3,1.35,.5,1)}
+.ctop.cover .pl{transform:translate(32px,-48px) rotate(6deg)}
+.ctop.cover .pr{transform:translate(-32px,-48px) rotate(-6deg)}
+.eye{transform-box:fill-box;transform-origin:center;animation:bl 4.5s infinite}
+@keyframes bl{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.08)}}
+@media (prefers-reduced-motion:reduce){.eye{animation:none}.pl,.pr{transition:none}}
+label.lb{display:block;font-size:14px;font-weight:600;margin:0 0 6px}
+.tx{white-space:pre-wrap}.dl{font-style:italic;opacity:.7}
+.tk{margin-left:5px;font-weight:700;letter-spacing:-1px}.tk.sn{color:#ff4d4d}
+.b.fail{opacity:.55}
+#sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:50}
+.sh{background:var(--card);width:100%;max-width:560px;padding:14px 14px calc(14px + env(safe-area-inset-bottom,0px));border-radius:16px 16px 0 0;display:flex;flex-direction:column;gap:8px}
 .b.me{align-self:flex-end;background:var(--me);color:var(--meink);border-bottom-right-radius:4px}
 .b.th{align-self:flex-start;background:var(--them);border-bottom-left-radius:4px}
 #form{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--line)}
@@ -48,28 +66,29 @@ button.d{background:var(--err);color:var(--bg)}
 <div id="home" class="wrap">
   <h1>🔒 Secret Chat</h1>
   <p class="s">Only 2 people. The chat stays until someone taps “End chat”.</p>
-  <div class="card">
-    <h2>Start a new chat</h2>
-    <input id="p1" type="password" placeholder="Enter passcode" autocomplete="off">
-    <input id="p2" type="password" placeholder="Confirm passcode" autocomplete="off">
+  <div class="ctop" data-cat></div>
+  <div class="card cc">
+    <label class="lb" for="p1">Enter code</label>
+    <input id="p1" type="password" placeholder="Your passcode here…" autocomplete="off">
+    <label class="lb" for="p2">Confirm code</label>
+    <input id="p2" type="password" placeholder="Confirm your passcode…" autocomplete="off">
     <p class="err" id="e1"></p>
     <button class="full" id="create">Create chat</button>
   </div>
-  <div class="card">
-    <h2>Join with a code</h2>
-    <input id="jc" type="text" placeholder="Chat code" autocomplete="off" autocapitalize="off">
-    <button class="g full" id="jgo">Continue</button>
-  </div>
+  <div class="cbot" data-bot></div>
 </div>
 
 <div id="join" class="wrap" hidden>
   <h1>🔒 Join chat</h1>
   <p class="s">Enter the passcode your friend gave you.</p>
-  <div class="card">
-    <input id="jp" type="password" placeholder="Enter passcode" autocomplete="off">
+  <div class="ctop" data-cat></div>
+  <div class="card cc">
+    <label class="lb" for="jp">Enter code</label>
+    <input id="jp" type="password" placeholder="Your passcode here…" autocomplete="off">
     <p class="err" id="e2"></p>
     <button class="full" id="jenter">Join</button>
   </div>
+  <div class="cbot" data-bot></div>
 </div>
 
 <div id="wait" class="wrap" hidden>
@@ -78,16 +97,17 @@ button.d{background:var(--err);color:var(--bg)}
   <div class="card">
     <div class="code" id="lnk"></div>
     <div class="row"><button id="cp">Copy link</button><button class="g" id="cc">Copy code only</button></div>
-    <p class="s" style="margin-top:12px">If the link does not work, give your friend the code (the part after #) to type in “Join with a code”.</p>
-    <p class="s" id="wst">Waiting for your friend…</p>
+        <p class="s" id="wst">Waiting for your friend…</p>
   </div>
 </div>
 
 <div id="chat" hidden>
   <div id="bar"><span id="st">Connected</span><button class="d" id="end">End chat</button></div>
   <div id="msgs"></div>
-  <form id="form" autocomplete="off"><input id="mi" type="text" placeholder="Message" maxlength="700"><button id="send" type="submit">Send</button></form>
+  <form id="form" autocomplete="off"><button type="button" class="g" id="xc" hidden>✕</button><input id="mi" type="text" placeholder="Message" maxlength="700"><button id="send" type="submit">Send</button></form>
 </div>
+
+<div id="sheet" hidden><div class="sh"><button id="sedit" class="g full">✏️ Edit message</button><button id="sdel" class="d full">🗑 Delete message</button><button id="scan" class="g full">Cancel</button></div></div>
 
 <div id="over" class="wrap" hidden>
   <h1>Chat closed</h1>
@@ -103,7 +123,7 @@ var SB_KEY='sb_publishable_6-SfSWrvYWOHyI5_uCHaKw_spRa-ohP';
 var $=function(s){return document.querySelector(s)};
 var enc=new TextEncoder(),dec=new TextDecoder();
 var key=null,rid='',me='',ch=null,active=false,ended=false,created=false,jt=null,seen={};
-var sb=null,friendOn=false,lastSeen=null,poll=null;
+var sb=null,friendOn=false,lastSeen=null,poll=null,els={},editing=null,friendTyping=false,tt=null,lastTyp=0,target=null;
 try{sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}})}catch(e){}
 
 function show(id){['home','join','wait','chat','over'].forEach(function(x){$('#'+x).hidden=(x!==id)})}
@@ -115,27 +135,66 @@ async function D(s){try{if(!key||typeof s!=='string')return null;var a=s.split('
 function rnd(p){var a=crypto.getRandomValues(new Uint8Array(8));return p+Array.prototype.map.call(a,function(x){return ('0'+x.toString(16)).slice(-2)}).join('')}
 function cleanId(s){s=(s||'').trim().replace(/^.*#/,'').toLowerCase();return /^sc[0-9a-f]{16}$/.test(s)?s:''}
 function hm(x){try{return new Date(x).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}catch(e){return ''}}
-function setSt(on){$('#st').textContent=on?'🟢 Online':'⚪ Offline'+(lastSeen?' · last seen '+hm(lastSeen):'')}
-function addMsg(t,mine,time){var d=document.createElement('div');d.className='b '+(mine?'me':'th');d.textContent=t;var tm=document.createElement('span');tm.className='tm';tm.textContent=hm(time||new Date());d.appendChild(tm);var m=$('#msgs');m.appendChild(d);m.scrollTop=m.scrollHeight}
+function setSt(on){$('#st').textContent=on?(friendTyping?'✍️ typing…':'🟢 Online'):'⚪ Offline'+(lastSeen?' · last seen '+hm(lastSeen):'')}
+function render(el){
+  el.textContent='';
+  var tx=document.createElement('span');tx.className='tx'+(el._del?' dl':'');
+  tx.textContent=el._del?'🚫 This message was deleted':el._t;el.appendChild(tx);
+  var tm=document.createElement('span');tm.className='tm';
+  tm.textContent=(el._ed&&!el._del?'edited · ':'')+hm(el._time);
+  if(el._mine&&!el._del){var k=document.createElement('span');k.className='tk'+(el._seen?' sn':'');k.textContent=el._seen?'✓✓':'✓';tm.appendChild(k)}
+  el.appendChild(tm);
+}
+function addMsg(o){
+  var d=document.createElement('div');d.className='b '+(o.mine?'me':'th');
+  d._t=o.t||'';d._mine=!!o.mine;d._time=o.time||new Date();d._seen=!!o.seen;d._ed=!!o.edited;d._del=!!o.deleted;d._id=o.id||null;d._c=o.c||null;
+  if(d._id)els[d._id]=d;
+  render(d);var m=$('#msgs');m.appendChild(d);m.scrollTop=m.scrollHeight;return d;
+}
+function markSeen(){
+  if(!active||ended||!key||document.hidden||document.body.classList.contains('blur'))return;
+  try{sb.from('msgs').update({seen:true}).eq('chat_id',rid).neq('sender',me).eq('seen',false).then(function(){},function(){})}catch(e){}
+}
+async function showFriend(m){
+  var t=m.deleted?'':await D(m.c);if(t===null||ended)return;
+  addMsg({t:t,mine:false,time:m.created_at,id:m.id,edited:m.edited,deleted:m.deleted,c:m.c});
+  friendTyping=false;setSt(friendOn);markSeen();
+}
+async function applyRow(m){
+  var el=els[m.id];
+  if(!el){if(m.sender!==me&&!seen[m.id]){seen[m.id]=1;await showFriend(m)}return}
+  var ch_=false;
+  if(el._mine){
+    if(m.seen&&!el._seen){el._seen=true;ch_=true}
+    if(m.deleted&&!el._del){el._del=true;ch_=true}
+  }else{
+    if(m.deleted&&!el._del){el._del=true;ch_=true}
+    else if(!m.deleted&&m.c!==el._c){var t=await D(m.c);if(t!==null){el._t=t;el._c=m.c;el._ed=!!m.edited;ch_=true}}
+  }
+  if(ch_)render(el);
+}
 function closeChannel(){try{if(ch&&sb)sb.removeChannel(ch)}catch(e){}ch=null}
 function delChat(){try{return sb.from('chats').delete().eq('id',rid).then(function(){},function(){})}catch(e){}}
-function finish(msg){if(ended)return;ended=true;clearTimeout(jt);clearInterval(poll);friendOn=false;lastSeen=null;closeChannel();key=null;seen={};$('#msgs').textContent='';$('#mi').value='';try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}$('#om').textContent=msg;show('over')}
+function finish(msg){if(ended)return;ended=true;clearTimeout(jt);clearInterval(poll);friendOn=false;lastSeen=null;els={};editing=null;friendTyping=false;closeChannel();key=null;seen={};$('#msgs').textContent='';$('#mi').value='';try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}$('#om').textContent=msg;show('over')}
 function abortJoin(msg,delMine){clearTimeout(jt);closeChannel();if(delMine){try{sb.from('members').delete().eq('id',me).then(function(){},function(){})}catch(e){}}key=null;active=false;show('join');$('#e2').textContent=msg}
 
 async function catchUp(){
   try{
-    var r=await sb.from('msgs').select('id,sender,c,created_at').eq('chat_id',rid).order('id',{ascending:true});
-    if(r.error||!r.data)return;
+    var r=await sb.from('msgs').select('id,sender,c,created_at,seen,edited,deleted').eq('chat_id',rid).order('id',{ascending:true});
+    if(r.error||!r.data||!key)return;
     for(var i=0;i<r.data.length;i++){
-      var m=r.data[i];if(seen[m.id])continue;seen[m.id]=1;
-      if(m.sender===me||!key)continue;
-      var t=await D(m.c);if(t!==null&&active)addMsg(t,false,m.created_at);
+      var m=r.data[i];
+      if(seen[m.id]){await applyRow(m);continue}
+      seen[m.id]=1;
+      if(m.sender===me)continue;
+      await showFriend(m);
     }
+    markSeen();
   }catch(e){}
 }
 function activate(online){
   if(active||ended)return;
-  active=true;friendOn=!!online;clearTimeout(jt);setSt(friendOn);show('chat');try{$('#mi').focus()}catch(e){}catch_();
+  active=true;friendOn=!!online;clearTimeout(jt);setSt(friendOn);show('chat');try{$('#mi').focus()}catch(e){}catch_();markSeen();
 }
 function catch_(){catchUp()}
 function startPoll(){
@@ -162,14 +221,16 @@ function onSync(){
 }
 async function onMsg(p){
   var m=p&&p.new;if(!m||ended||!key||m.sender===me||seen[m.id])return;
-  seen[m.id]=1;
-  var t=await D(m.c);if(t!==null&&active)addMsg(t,false,m.created_at);
+  seen[m.id]=1;await showFriend(m);
 }
+function onUpd(p){if(p&&p.new&&!ended&&key)applyRow(p.new)}
 function openChannel(){
   ch=sb.channel('room-'+rid,{config:{presence:{key:me}}});
   ch.on('presence',{event:'sync'},onSync)
     .on('broadcast',{event:'end'},function(){if(!ended){delChat();finish('Your friend ended the chat. Everything was deleted.')}})
+    .on('broadcast',{event:'typing'},function(){if(!friendOn||!active)return;friendTyping=true;setSt(true);clearTimeout(tt);tt=setTimeout(function(){friendTyping=false;setSt(friendOn)},3000)})
     .on('postgres_changes',{event:'INSERT',schema:'public',table:'msgs',filter:'chat_id=eq.'+rid},onMsg)
+    .on('postgres_changes',{event:'UPDATE',schema:'public',table:'msgs',filter:'chat_id=eq.'+rid},onUpd)
     .on('postgres_changes',{event:'INSERT',schema:'public',table:'members',filter:'chat_id=eq.'+rid},function(){if(!active)activate(false)})
     .subscribe(function(status){
       if(status==='SUBSCRIBED'){try{ch.track({u:me})}catch(e){}if(active)catchUp()}
@@ -199,7 +260,6 @@ $('#create').onclick=async function(){
 function cp(txt,btn){var done=function(){var o=btn.textContent;btn.textContent='Copied ✓';setTimeout(function(){btn.textContent=o},1500)};try{navigator.clipboard.writeText(txt).then(done,function(){})}catch(e){}}
 $('#cp').onclick=function(){cp($('#lnk').textContent,this)};
 $('#cc').onclick=function(){cp($('#lnk').getAttribute('data-id'),this)};
-$('#jgo').onclick=function(){var id=cleanId($('#jc').value);if(!id){$('#jc').value='';$('#jc').placeholder='Invalid code, try again';return}rid=id;show('join')};
 $('#jenter').onclick=async function(){
   var e=$('#e2');e.textContent='';var p=$('#jp').value;if(!p){e.textContent='Enter the passcode.';return}
   if(!sb||SB_KEY.indexOf('PASTE')===0){e.textContent='Add your Supabase publishable key in the file.';return}
@@ -220,34 +280,58 @@ $('#jenter').onclick=async function(){
   }catch(x){key=null;e.textContent='Connection problem. Try again.';return}
   openChannel();activate(false);
 };
+function resetForm(){editing=null;$('#send').textContent='Send';$('#mi').placeholder='Message';$('#xc').hidden=true;$('#mi').value=''}
+$('#xc').onclick=resetForm;
+$('#mi').addEventListener('input',function(){
+  if(!active||ended||!ch||editing)return;
+  if(Date.now()-lastTyp>1500){lastTyp=Date.now();try{ch.send({type:'broadcast',event:'typing',payload:{}})}catch(e){}}
+});
 $('#form').onsubmit=async function(ev){
   ev.preventDefault();var t=$('#mi').value.trim();if(!t||!active||ended)return;
   if(enc.encode(t).length>3000){$('#st').textContent='Message too long';return}
-  $('#mi').value='';addMsg(t,true);
-  try{var r=await sb.from('msgs').insert({chat_id:rid,sender:me,c:await E(t)});if(r.error)throw r.error}catch(x){$('#st').textContent='Message not sent'}
+  if(editing){
+    var el=editing;resetForm();
+    if(t===el._t||!el._id)return;
+    try{
+      var r0=await sb.from('msgs').update({c:await E(t),edited:true}).eq('id',el._id).eq('sender',me);
+      if(r0.error)throw r0.error;
+      el._t=t;el._ed=true;render(el);
+    }catch(x){$('#st').textContent='Edit failed'}
+    return;
+  }
+  $('#mi').value='';lastTyp=0;
+  var d=addMsg({t:t,mine:true,time:new Date()});
+  try{
+    var r=await sb.from('msgs').insert({chat_id:rid,sender:me,c:await E(t)}).select('id,created_at').single();
+    if(r.error)throw r.error;
+    d._id=r.data.id;d._time=r.data.created_at;els[d._id]=d;seen[d._id]=1;render(d);
+  }catch(x){d.classList.add('fail');$('#st').textContent='Message not sent'}
 };
+// long press menu
+function openSheet(b){if(!b||b._del||!b._id||ended)return;if(!$('#sheet').hidden)return;target=b;$('#sheet').hidden=false}
+function closeSheet(){$('#sheet').hidden=true;target=null}
+$('#scan').onclick=closeSheet;
+$('#sheet').addEventListener('click',function(e){if(e.target===this)closeSheet()});
+$('#sedit').onclick=function(){var b=target;closeSheet();if(!b)return;editing=b;$('#mi').value=b._t;$('#send').textContent='Save';$('#mi').placeholder='Edit message…';$('#xc').hidden=false;$('#mi').focus()};
+$('#sdel').onclick=async function(){
+  var b=target;closeSheet();if(!b||!b._id)return;
+  try{
+    var r=await sb.from('msgs').update({deleted:true,c:''}).eq('id',b._id).eq('sender',me);
+    if(r.error)throw r.error;
+    b._del=true;render(b);
+  }catch(x){$('#st').textContent='Delete failed'}
+};
+(function(){
+  var lp=null,sx=0,sy=0,box=$('#msgs');
+  function own(e){var n=e.target&&e.target.closest?e.target.closest('.b.me'):null;return n}
+  box.addEventListener('pointerdown',function(e){var b=own(e);if(!b)return;sx=e.clientX;sy=e.clientY;clearTimeout(lp);lp=setTimeout(function(){openSheet(b)},500)});
+  box.addEventListener('pointermove',function(e){if(Math.abs(e.clientX-sx)>10||Math.abs(e.clientY-sy)>10)clearTimeout(lp)});
+  ['pointerup','pointercancel','scroll'].forEach(function(n){box.addEventListener(n,function(){clearTimeout(lp)},true)});
+  box.addEventListener('contextmenu',function(e){var b=own(e);if(b){e.preventDefault();clearTimeout(lp);openSheet(b)}});
+})();
 $('#end').onclick=async function(){
   try{if(ch)await ch.send({type:'broadcast',event:'end',payload:{}})}catch(x){}
   try{await delChat()}catch(x){}
   finish('You ended the chat. Everything was deleted.');
 };
-$('#again').onclick=function(){location.href=location.pathname+location.search;location.reload()};
-var h=cleanId(location.hash);
-if(h){rid=h;show('join')}else show('home');
-
-function shield(){if(!$('#chat').hidden)document.body.classList.add('blur')}
-function unshield(){document.body.classList.remove('blur')}
-window.addEventListener('blur',shield);window.addEventListener('focus',unshield);
-document.addEventListener('visibilitychange',function(){if(document.hidden){shield()}else{unshield();if(ch&&!ended){try{ch.track({u:me})}catch(e){}if(active)catchUp()}}});
-['pointerdown','touchstart'].forEach(function(n){document.addEventListener(n,unshield,true)});
-document.addEventListener('keydown',function(e){
-  var k=(e.key||'').toLowerCase();
-  if(k==='printscreen'||(e.metaKey&&e.shiftKey)||(e.ctrlKey&&k==='p')||(e.ctrlKey&&e.shiftKey&&k==='s')){shield();try{navigator.clipboard.writeText(' ')}catch(x){}}
-});
-document.addEventListener('keyup',function(e){if(e.key==='PrintScreen'){shield();try{navigator.clipboard.writeText(' ')}catch(x){}}});
-document.addEventListener('contextmenu',function(e){e.preventDefault()});
-['copy','cut','dragstart','selectstart'].forEach(function(n){document.addEventListener(n,function(e){var t=e.target;if(t&&t.closest&&t.closest('#chat')&&t.tagName!=='INPUT')e.preventDefault()})});
-})();
-</script>
-</body>
-</html>
+$('#again').onclick=function(){location.hr
