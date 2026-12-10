@@ -251,7 +251,7 @@ $('#create').onclick=async function(){
     key=await derive(a,rid);
     var r1=await sb.from('chats').insert({id:rid,v:await E('ok')});if(r1.error)throw r1.error;
     var r2=await sb.from('members').insert({id:me,chat_id:rid});if(r2.error)throw r2.error;
-  }catch(x){key=null;e.textContent='Database error. Check tables and policies in Supabase.';return}
+  }catch(x){key=null;var d=(x&&(x.message||x.details||x.code))||String(x);e.textContent='Database error: '+d;try{console.error(x)}catch(_){}return}
   created=true;sweep();openChannel();
   try{location.hash=rid}catch(x){}
   $('#lnk').textContent=location.href.split('#')[0]+'#'+rid;$('#lnk').setAttribute('data-id',rid);
@@ -277,7 +277,7 @@ $('#jenter').onclick=async function(){
     if(m2.error)throw m2.error;
     var idx=m2.data.map(function(x){return x.id}).indexOf(me);
     if(idx>=2){abortJoin('This chat already has 2 people.',true);return}
-  }catch(x){key=null;e.textContent='Connection problem. Try again.';return}
+  }catch(x){key=null;var d2=(x&&(x.message||x.details||x.code))||String(x);e.textContent='Connection problem: '+d2;try{console.error(x)}catch(_){}return}
   openChannel();activate(false);
 };
 function resetForm(){editing=null;$('#send').textContent='Send';$('#mi').placeholder='Message';$('#xc').hidden=true;$('#mi').value=''}
@@ -331,7 +331,4 @@ $('#sdel').onclick=async function(){
 })();
 $('#end').onclick=async function(){
   try{if(ch)await ch.send({type:'broadcast',event:'end',payload:{}})}catch(x){}
-  try{await delChat()}catch(x){}
-  finish('You ended the chat. Everything was deleted.');
-};
-$('#again').onclick=function(){location.hr
+  try{awa
